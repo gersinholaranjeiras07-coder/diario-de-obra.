@@ -425,7 +425,7 @@ function render() {
   const quem = $('#quem'); quem.replaceChildren();
   if (S.sessao) quem.append(h('span', null, (S.meuNome || '') + (S.admin ? ' (admin)' : '')), h('button', { class: 'btn small', onclick: sair }, 'Sair'));
   $('#btn-novo').style.display = S.sessao ? '' : 'none'; nav.style.display = S.sessao ? '' : 'none';
-  if (S.semConfig) return app.append(h('div', { class: 'empty' }, h('h2', null, 'Falta configurar'), 'Preencha o arquivo config.js com os dados do Supabase. O passo a passo está no README.'));
+  if (S.semConfig) return app.append(h('div', { class: 'empty' }, h('h2', null, 'Falta configurar'), S.semConfig));
   if (!S.sessao) return app.append(S.iniciando ? h('div', { class: 'empty' }, 'Carregando…') : telaLogin());
   if (S.erro) return app.append(h('div', { class: 'empty' }, h('h2', null, 'Não foi possível carregar'), S.erro));
   if (!(S.loaded.obras && S.loaded.rdos)) return app.append(h('div', { class: 'empty' }, S.demora ? 'Está demorando mais que o normal. Verifique a conexão e recarregue a página.' : 'Carregando…'));
@@ -768,7 +768,8 @@ function resumo(r) {
 async function copiar(t, ok) { try { await navigator.clipboard.writeText(t); toast(ok || 'Resumo copiado.'); } catch (e) { toast('Não foi possível copiar neste navegador.', true); } }
 
 /* ---------- login, dados e tempo real (Supabase) ---------- */
-const CFG = self.APP_CONFIG || {};
+const CFG = Object.assign({ SUPABASE_URL: "https://uxuxwbnybrvnbrtvcjki.supabase.co", SUPABASE_ANON_KEY: "sb_publishable_6vmkbU4H4HFrsGJua9Vbag_cu65FcVG" },
+  Object.fromEntries(Object.entries(self.APP_CONFIG || {}).filter(([, v]) => v)));
 let sb = null;
 const mapRdo = r => ({ ...(r.dados || {}), id: r.id, obraId: r.obra_id, data: r.data, status: r.status, autorId: r.autor_id, updatedBy: r.atualizado_por, updatedAt: Date.parse(r.atualizado_em) || 0 });
 const mapObra = o => ({ ...(o.dados || {}), id: o.id });
@@ -824,7 +825,7 @@ function criarDitado() {
 async function iniciar() {
   const hash = location.hash.slice(1); if (['painel', 'diarios', 'obras'].includes(hash)) S.view = hash;
   S.iniciando = true; render();
-  if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY || !self.supabase) { S.semConfig = true; S.iniciando = false; return render(); }
+  if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY || !self.supabase) { S.semConfig = (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY) ? 'O arquivo config.js no GitHub está vazio. Suba o config.js com as chaves do Supabase.' : 'Não foi possível carregar o Supabase. Verifique a internet e recarregue com Ctrl+F5.'; S.iniciando = false; return render(); }
   sb = self.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
   const dd = criarDitado();
   if (dd) {
