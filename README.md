@@ -11,6 +11,7 @@ O administrador cadastra as obras e pode editar qualquer diário. Essa regra é 
 ### 1. Criar o banco no Supabase
 1. Crie uma conta em https://supabase.com e um projeto novo (guarde a senha do banco).
 2. Abra **SQL Editor > New query**, cole o conteúdo de `schema.sql` e clique em **Run**.
+   (Quem já rodou uma versão anterior só precisa rodar o `fotos.sql`, que cria o local das fotos.)
 
 ### 2. Criar os usuários
 1. Em **Authentication > Users > Add user > Create new user**, informe e-mail e senha de cada engenheiro
@@ -41,4 +42,9 @@ Entre com o e-mail e a senha, cadastre as obras (só o administrador) e peça ao
 
 ## Limites desta versão
 - O ditado por voz usa o reconhecimento do navegador e funciona no Chrome e no Android.
-- Ainda não há envio de fotos, PDF nem o aviso automático de obra sem diário.
+- O PDF é feito pelo botão **Imprimir / salvar PDF** do próprio navegador, na tela do diário.
+- Ainda não há o aviso automático de obra sem diário.
+
+## Formato do diário
+O diário segue o modelo de RDO da Artech: equipe de produção (Hidráulica, Dutos, Elétrica e Mecânica) com efetivo, faltas e total, equipe indireta, ferramental, descrição das atividades com fotos, comentários e assinaturas.
+No cadastro da obra, preencha cliente, objeto do contrato, responsável Artech, responsável do cliente e o número do primeiro RDO no sistema (para continuar a numeração do papel).

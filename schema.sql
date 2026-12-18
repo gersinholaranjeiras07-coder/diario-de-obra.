@@ -82,5 +82,22 @@ do $$ begin
   begin alter publication supabase_realtime add table public.rdos; exception when duplicate_object then null; end;
 end $$;
 
--- 5) Depois de criar o seu usuário, torne-se administrador (troque o e-mail):
+-- 5) Fotos
+insert into storage.buckets (id, name, public)
+values ('fotos', 'fotos', false)
+on conflict (id) do nothing;
+
+drop policy if exists fotos_ler on storage.objects;
+create policy fotos_ler on storage.objects for select to authenticated
+  using (bucket_id = 'fotos');
+
+drop policy if exists fotos_enviar on storage.objects;
+create policy fotos_enviar on storage.objects for insert to authenticated
+  with check (bucket_id = 'fotos');
+
+drop policy if exists fotos_apagar on storage.objects;
+create policy fotos_apagar on storage.objects for delete to authenticated
+  using (bucket_id = 'fotos' and (owner_id = (select auth.uid())::text or public.eh_admin()));
+
+-- 6) Depois de criar o seu usuário, torne-se administrador (troque o e-mail):
 -- update public.perfis set papel = 'admin' where id = (select id from auth.users where email = 'seu@email.com');
