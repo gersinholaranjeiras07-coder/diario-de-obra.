@@ -545,11 +545,21 @@ async function carregarEquipe() {
   if (error) { S.equipeErro = error.message; S.equipe = []; } else { S.equipe = data; S.equipeErro = ''; }
   render();
 }
+async function cobrarAgora(id, quem) {
+  if (!confirm('Enviar a cobrança no WhatsApp para ' + quem + ' agora?')) return;
+  const { data, error } = await sb.rpc('cobrar_agora', id ? { alvo: id } : {});
+  if (error) return toast('Não enviou: ' + error.message, true);
+  if (!data || !data.length) return toast('Ninguém pendente: todos já finalizaram o RDO de hoje.');
+  const ok = data.filter(x => x.enviado).map(x => x.pessoa), nao = data.filter(x => !x.enviado);
+  if (ok.length) toast('Cobrança enviada para: ' + ok.join(', ') + '.');
+  if (nao.length) setTimeout(() => toast(nao.map(x => x.pessoa + ': ' + x.motivo).join(' · '), true), ok.length ? 2500 : 0);
+}
 function cartaoEquipe() {
   const c = h('div', { class: 'card', style: 'margin-top:18px' }, h('h2', null, 'Equipe e cobrança no WhatsApp'),
     h('p', { style: 'color:var(--muted);margin:0 0 10px' }, 'Quem tiver celular e estiver marcado recebe a cobrança no WhatsApp, em dia útil, se não finalizar o RDO até as 17h. Use DDD + número, só dígitos (ex.: 71999998888).'));
   if (!S.equipe) { carregarEquipe(); c.append(h('div', { class: 'empty' }, 'Carregando…')); return c; }
   if (S.equipeErro) { c.append(h('div', { class: 'notice' }, S.equipeErro + ' (rode o arquivo cobranca.sql no Supabase para ativar este recurso)')); return c; }
+  c.append(h('div', { style: 'margin:0 0 10px' }, h('button', { class: 'btn primary', onclick: () => cobrarAgora(null, 'todos que ainda não finalizaram o RDO de hoje') }, 'Cobrar agora quem ainda não finalizou')));
   const tb = h('tbody');
   S.equipe.forEach(pf => {
     const cel = h('input', { type: 'tel', inputmode: 'numeric', placeholder: '71999998888', value: pf.celular || '', style: 'min-width:150px' });
@@ -561,7 +571,8 @@ function cartaoEquipe() {
       if (error) return toast('Não salvou: ' + error.message, true);
       pf.celular = num || null; pf.cobrar = cob.checked; cel.value = num; toast('Salvo.');
     } }, 'Salvar');
-    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, salvar)));
+    const cobrar = h('button', { class: 'btn small', title: 'Envia a cobrança no WhatsApp agora', onclick: () => cobrarAgora(pf.id, pf.nome) }, 'Cobrar agora');
+    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', { style: 'white-space:nowrap;display:flex;gap:6px' }, salvar, cobrar)));
   });
   c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Celular (WhatsApp)', 'Cobrar', ''].map(t => h('th', null, t)))), tb)));
   return c;
