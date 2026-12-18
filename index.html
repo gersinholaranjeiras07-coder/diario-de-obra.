@@ -535,7 +535,36 @@ function telaObras() {
       h('td', null, h('button', { class: 'btn small', disabled: !S.admin, onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar')))));
     box.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Obra', 'Contratante', 'Local', 'Engenheiro', 'Período', 'Situação', ''].map(t => h('th', null, t)))), tb)));
   }
+  if (S.admin && !S.obraForm) box.append(cartaoEquipe());
   return box;
+}
+async function carregarEquipe() {
+  if (S.equipeCarregando) return; S.equipeCarregando = true;
+  const { data, error } = await sb.from('perfis').select('id,nome,papel,celular,cobrar').order('nome');
+  S.equipeCarregando = false;
+  if (error) { S.equipeErro = error.message; S.equipe = []; } else { S.equipe = data; S.equipeErro = ''; }
+  render();
+}
+function cartaoEquipe() {
+  const c = h('div', { class: 'card', style: 'margin-top:18px' }, h('h2', null, 'Equipe e cobrança no WhatsApp'),
+    h('p', { style: 'color:var(--muted);margin:0 0 10px' }, 'Quem tiver celular e estiver marcado recebe a cobrança no WhatsApp, em dia útil, se não finalizar o RDO até as 17h. Use DDD + número, só dígitos (ex.: 71999998888).'));
+  if (!S.equipe) { carregarEquipe(); c.append(h('div', { class: 'empty' }, 'Carregando…')); return c; }
+  if (S.equipeErro) { c.append(h('div', { class: 'notice' }, S.equipeErro + ' (rode o arquivo cobranca.sql no Supabase para ativar este recurso)')); return c; }
+  const tb = h('tbody');
+  S.equipe.forEach(pf => {
+    const cel = h('input', { type: 'tel', inputmode: 'numeric', placeholder: '71999998888', value: pf.celular || '', style: 'min-width:150px' });
+    const cob = h('input', { type: 'checkbox', checked: pf.cobrar !== false, 'aria-label': 'Cobrar RDO' });
+    const salvar = h('button', { class: 'btn small', onclick: async () => {
+      const num = cel.value.replace(/\D/g, '');
+      if (num && (num.length < 10 || num.length > 13)) return toast('Celular inválido. Use DDD + número.', true);
+      const { error } = await sb.from('perfis').update({ celular: num || null, cobrar: cob.checked }).eq('id', pf.id);
+      if (error) return toast('Não salvou: ' + error.message, true);
+      pf.celular = num || null; pf.cobrar = cob.checked; cel.value = num; toast('Salvo.');
+    } }, 'Salvar');
+    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, salvar)));
+  });
+  c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Celular (WhatsApp)', 'Cobrar', ''].map(t => h('th', null, t)))), tb)));
+  return c;
 }
 function formObra() {
   const f = S.obraForm;
