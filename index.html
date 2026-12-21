@@ -284,6 +284,7 @@ details.card[open]>summary{border-bottom:1px solid var(--line);padding-bottom:8p
   .eq-row input{padding:6px 4px;text-align:center}
   .eq-row input[list]{text-align:left;padding:6px 8px}
 }
+@media (max-width:1320px) and (min-width:701px){.brand small{display:none}}
 </style>
 <header class="top"><div class="top-in">
   <div class="brand"><span class="logo"><img src="logo.png" alt="Artech"></span><small>Engenharia em ar condicionado · Diário de obra</small></div>
@@ -398,6 +399,7 @@ const podeEditar = r => S.canWrite && (!r.autorId || r.autorId === S.uid || S.ad
 const efetivoTotal = r => DISCIPLINAS.reduce((s, [k]) => s + somaTot((r.producao || {})[k]), 0);
 const numeroRdo = (o, r) => ((o && num(o.rdoInicial)) || 1) - 1 + new Set(S.rdos.filter(x => x.obraId === r.obraId && x.data <= r.data).map(x => x.data).concat(r.data)).size;
 const ordenar = l => [...l].sort((a, b) => (b.data || '').localeCompare(a.data || '') || num(b.updatedAt) - num(a.updatedAt));
+const ultimoAntes = (obraId, data) => { const l = S.rdos.filter(r => r.obraId === obraId && r.data < data), m = l.filter(r => r.autorId === S.uid); return ordenar(m.length ? m : (S.admin ? l : []))[0]; };
 const ultimoRdo = (obraId, meu) => { const l = S.rdos.filter(r => r.obraId === obraId), m = meu ? l.filter(r => r.autorId === S.uid) : []; return ordenar(m.length ? m : l)[0]; };
 const nome = id => (id && S.names[id]) || 'Colega';
 function prazo(obra, data) {
@@ -436,6 +438,40 @@ function render() {
 }
 
 /* ---------- painel ---------- */
+function diasUteis(de, ate) {
+  let n = 0; const a = new Date(de + 'T12:00:00'), b = new Date(ate + 'T12:00:00');
+  for (const x = new Date(a); x < b;) { x.setDate(x.getDate() + 1); const w = x.getDay(); if (w > 0 && w < 6) n++; }
+  return n;
+}
+function cartaoPendencias(ativas, d) {
+  const lin = [], paradas = [];
+  ativas.filter(o => (o.status || 'Ativa') === 'Ativa').forEach(o => {
+    const todos = S.rdos.filter(r => r.obraId === o.id), ult = ordenar(todos)[0];
+    const base = ult ? ult.data : (o.inicio && o.inicio <= d ? o.inicio : null);
+    if (base && diasUteis(base, d) >= 3) paradas.push({ o, dias: diasUteis(base, d), ult });
+    const ids = equipeObra(o);
+    if (!ids.length) lin.push({ o, quem: o.engenheiro || 'Sem responsável', dias: 99, sem: true, nomeSo: !!o.engenheiro });
+    ids.forEach(id => {
+      const fin = ordenar(todos.filter(r => r.autorId === id && r.status === 'finalizado'))[0];
+      const b = fin ? fin.data : (o.inicio && o.inicio <= d ? o.inicio : null);
+      const n = b ? diasUteis(b, d) : 0;
+      if (n >= 1) lin.push({ o, quem: nome(id), dias: n, fin: fin && fin.data });
+    });
+  });
+  lin.sort((a, b) => b.dias - a.dias);
+  const c = h('div', { class: 'card' }, h('h2', null, 'Pendências por engenheiro', h('span', null, 'Dias úteis sem RDO finalizado. Feriados não são descontados.')));
+  if (!lin.length && !paradas.length) { c.append(h('div', { class: 'tip' }, 'Tudo em dia: todos os engenheiros finalizaram o último dia útil.')); return c; }
+  if (lin.length) {
+    const tb = h('tbody');
+    lin.forEach(x => tb.append(h('tr', null, h('td', null, h('b', null, x.quem)), h('td', null, x.o.nome),
+      h('td', null, x.sem ? '—' : (x.fin ? fmtData(x.fin) : 'nunca finalizou')),
+      h('td', null, x.sem ? h('span', { class: 'pill bad' }, x.nomeSo ? 'escolha o responsável na lista' : 'obra sem responsável') : h('span', { class: 'pill ' + (x.dias >= 2 ? 'bad' : 'warn') }, x.dias === 1 ? 'falta hoje/ontem' : x.dias + ' dias úteis')))));
+    c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Engenheiro', 'Obra', 'Último RDO finalizado', 'Situação'].map(t => h('th', null, t)))), tb)));
+  }
+  if (paradas.length) c.append(h('div', { class: 'notice', style: 'margin-top:12px' }, h('b', null, 'Obras sem movimento: '),
+    paradas.map(x => x.o.nome + ' (' + (x.ult ? 'último RDO ' + fmtData(x.ult.data) : 'nenhum RDO') + ', ' + x.dias + ' dias úteis)').join(' · ')));
+  return c;
+}
 function telaPainel() {
   const box = h('div'), d = hoje();
   const ativas = S.obras.filter(o => o.status !== 'Encerrada');
@@ -461,6 +497,7 @@ function telaPainel() {
       pend.map(o => { const r = S.rdos.find(x => x.obraId === o.id && x.data === d); return h('div', { class: 'row-pend' }, h('div', null, h('b', null, o.nome), h('small', null, (o.engenheiro ? 'Eng. ' + o.engenheiro + ' · ' : '') + (r ? 'rascunho em aberto' : 'nenhum lançamento'))), h('button', { class: 'btn small', onclick: () => copiar(msg(o), 'Mensagem copiada. Cole no WhatsApp.') }, 'Copiar cobrança')); }),
       h('button', { class: 'btn small', style: 'margin-top:10px', onclick: () => copiar(pend.map(msg).join('\n\n'), 'Cobranças copiadas.') }, 'Copiar todas')));
   }
+  if (S.admin) box.append(cartaoPendencias(ativas, d));
   box.append(h('h2', { class: 'sec-t' }, 'Obras'));
   const grid = h('div', { class: 'obras-grid' });
   S.obras.slice().sort((a, b) => (a.status === 'Encerrada') - (b.status === 'Encerrada') || (a.nome || '').localeCompare(b.nome || '')).forEach(o => grid.append(cartaoObra(o, d)));
@@ -531,9 +568,9 @@ function telaObras() {
   if (S.obras.length) {
     const tb = h('tbody');
     S.obras.slice().sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).forEach(o => tb.append(h('tr', null,
-      h('td', null, h('b', null, o.nome)), h('td', null, o.cliente || '—'), h('td', null, o.local || '—'), h('td', null, o.engenheiro || '—'),
+      h('td', null, h('b', null, o.nome)), h('td', null, o.cliente || '—'), h('td', null, o.local || '—'), h('td', null, (o.engenheiro || '—') + (equipeObra(o).length > 1 ? ' +' + (equipeObra(o).length - 1) : '')),
       h('td', { class: 'num' }, fmtData(o.inicio) + ' a ' + fmtData(o.termino)), h('td', null, o.status || 'Ativa'),
-      h('td', { style: 'white-space:nowrap;display:flex;gap:6px' }, h('button', { class: 'btn small', onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar'),
+      h('td', { style: 'white-space:nowrap;display:flex;gap:6px' }, (S.admin || o.engenheiroId === S.uid) ? h('button', { class: 'btn small', onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar') : '',
         S.admin ? h('button', { class: 'btn small', style: 'color:var(--bad)', onclick: () => excluirObra(o) }, 'Excluir') : ''))));
     box.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Obra', 'Contratante', 'Local', 'Engenheiro', 'Período', 'Situação', ''].map(t => h('th', null, t)))), tb)));
   }
@@ -593,6 +630,16 @@ function cartaoEquipe() {
   c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Usuário (login)', 'Celular (WhatsApp)', 'Cobrar', 'RDO de hoje', ''].map(t => h('th', null, t)))), tb)));
   return c;
 }
+const equipeObra = o => [...new Set([o.engenheiroId, ...(o.engenheiroIds || [])].filter(Boolean))];
+function campoEquipeObra(f) {
+  const pess = Object.entries(S.names).filter(([, n]) => (n || '').trim()).map(([id, n]) => ({ id, nome: n.trim() })).sort((a, b) => a.nome.localeCompare(b.nome));
+  f.engenheiroIds = f.engenheiroIds || [];
+  const caixa = h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 0' });
+  pess.forEach(x => caixa.append(h('label', { style: 'display:flex;gap:6px;align-items:center;font-weight:400' },
+    h('input', { type: 'checkbox', checked: f.engenheiroIds.includes(x.id), onchange: e => { f.engenheiroIds = f.engenheiroIds.filter(i => i !== x.id); if (e.target.checked) f.engenheiroIds.push(x.id); } }), x.nome)));
+  return h('div', { class: 'field full' }, h('label', null, 'Outros engenheiros que também lançam RDO nesta obra'), caixa,
+    h('small', { style: 'color:var(--muted)' }, 'Cada um lança o próprio RDO e só vê o dele. O responsável acima também entra na equipe e na cobrança.'));
+}
 function campoResponsavel(f) {
   if (!S.admin) { f.engenheiroId = S.uid; f.engenheiro = S.meuNome; return h('div', { class: 'field' }, h('label', null, 'Responsável Artech (nome)'), h('input', { value: S.meuNome || '', disabled: true }), h('small', { style: 'color:var(--muted)' }, 'A obra fica no seu nome.')); }
   const pess = Object.entries(S.names).filter(([, n]) => (n || '').trim()).map(([id, n]) => ({ id, nome: n.trim() })).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -622,7 +669,7 @@ function formObra() {
   return h('div', { class: 'card' }, h('h2', null, f.id ? 'Editar obra' : 'Nova obra'),
     h('div', { class: 'fgrid' }, campo('Nome da obra', 'nome', { cls: 'span2' }), campo('Cliente (como no RDO)', 'cliente'), campo('Local / endereço', 'local', { cls: 'span2' }),
       campo('Objeto do contrato', 'objeto', { cls: 'full' }),
-      campoResponsavel(f), campo('Cargo (ex.: Supervisor)', 'cargo'),
+      campoResponsavel(f), campo('Cargo (ex.: Supervisor)', 'cargo'), S.admin ? campoEquipeObra(f) : '',
       campo('Responsável do cliente (nome)', 'responsavelCliente'), campo('Cargo no cliente (ex.: Engenheiro)', 'cargoCliente'),
       campo('Nº do primeiro RDO neste sistema', 'rdoInicial', { t: 'number' }),
       campo('Início contratual', 'inicio', { t: 'date' }), campo('Término contratual', 'termino', { t: 'date' }), campo('Situação', 'status', { sel: ['Ativa', 'Paralisada', 'Encerrada'] })),
@@ -648,7 +695,7 @@ async function salvarObra() {
   if (f.inicio && f.termino && f.termino < f.inicio) return toast('O término não pode ser antes do início.', true);
   if (!S.admin) { f.engenheiroId = S.uid; f.engenheiro = S.meuNome; }
   const id = f.id || ('o' + Math.random().toString(36).slice(2, 9));
-  const dado = { nome: f.nome.trim(), cliente: f.cliente || '', local: f.local || '', objeto: f.objeto || '', engenheiro: f.engenheiro || '', engenheiroId: f.engenheiroId || '', cargo: f.cargo || 'Supervisor', responsavelCliente: f.responsavelCliente || '', cargoCliente: f.cargoCliente || 'Engenheiro', rdoInicial: Number(f.rdoInicial) || 1, inicio: f.inicio || '', termino: f.termino || '', status: f.status || 'Ativa' };
+  const dado = { nome: f.nome.trim(), cliente: f.cliente || '', local: f.local || '', objeto: f.objeto || '', engenheiro: f.engenheiro || '', engenheiroId: f.engenheiroId || '', engenheiroIds: [...new Set([f.engenheiroId, ...(f.engenheiroIds || [])].filter(Boolean))], cargo: f.cargo || 'Supervisor', responsavelCliente: f.responsavelCliente || '', cargoCliente: f.cargoCliente || 'Engenheiro', rdoInicial: Number(f.rdoInicial) || 1, inicio: f.inicio || '', termino: f.termino || '', status: f.status || 'Ativa' };
   try { const { error } = await sb.from('obras').upsert({ id, dados: dado }); if (error) throw error; await carregar('obras'); S.obraForm = null; toast('Obra salva.'); render(); } catch (e) { toast('Não foi possível salvar: ' + (e.message || e), true); }
 }
 
@@ -659,14 +706,14 @@ function abrirEditor(obraId, data, idExistente) {
   let draft, copiado = false;
   if (ex) { draft = structuredClone(ex); draft.producao = draft.producao || {}; draft.indireta = draft.indireta || []; draft.recursos = draft.recursos || []; draft.fotos = draft.fotos || []; }
   else {
-    const u = ultimoRdo(obraId, true), cp = x => structuredClone(x || []);
+    const u = ultimoAntes(obraId, data), cp = x => structuredClone(x || []);
     const base = (prev, funcs) => prev && prev.length ? cp(prev).map(x => ({ ...x, falt: 0 })) : funcs.map(f => ({ funcao: f, efet: 0, falt: 0 }));
     copiado = !!(u && (u.producao || u.indireta));
     draft = { obraId, data, producao: {}, indireta: base(u && u.indireta, INDIRETA), recursos: u && (u.recursos || []).length ? cp(u.recursos) : RECURSOS.map(x => ({ descricao: x, qtde: 0 })),
       atividades: '', fotos: [], observacoes: '', avanco: u && u.avanco != null ? u.avanco : '', status: 'rascunho' };
     DISCIPLINAS.forEach(([k, , funcs]) => { draft.producao[k] = base(u && u.producao && u.producao[k], funcs); });
   }
-  draft.id = id; S.editor = { draft, salvoEm: null, copiado }; S.detailId = null; render(); window.scrollTo(0, 0);
+  draft.id = id; S.editor = { draft, salvoEm: null, copiado, origem: copiado ? ultimoAntes(obraId, data) : null }; S.detailId = null; render(); window.scrollTo(0, 0);
 }
 function telaNovoRdo() {
   const ativas = S.obras.filter(o => o.status !== 'Encerrada');
@@ -745,7 +792,14 @@ function telaEditor() {
     h('p', null, 'RDO Nº ' + numeroRdo(o, d) + ' · ' + diaSemana(d.data) + ', ' + fmtData(d.data) + (p ? ' · dia ' + p.dec + ' de ' + p.total + ' · ' + (p.rest >= 0 ? 'faltam ' + p.rest + ' dias' : 'atrasada ' + Math.abs(p.rest) + ' dias') : '')))));
   if (!S.canWrite) box.append(h('div', { class: 'notice' }, 'Seu acesso é só de leitura. Peça ao responsável para liberar a edição.'));
   if (d.autorId && d.autorId !== S.uid) box.append(h('div', { class: 'notice' }, 'Você está editando o diário de ' + nome(d.autorId) + ' como administrador.'));
-  if (S.editor.copiado) box.append(h('div', { class: 'tip' }, 'Já copiei a equipe e os recursos do seu último diário. Ajuste só o que mudou. O que você digitar é salvo sozinho.'));
+  if (S.editor.copiado) {
+    const og = S.editor.origem, ref = og ? fmtData(og.data) : 'último diário';
+    const tip = h('div', { class: 'tip' }, 'Copiei a equipe e os recursos do seu RDO de ' + ref + '. Ajuste só o que mudou. O que você digitar é salvo sozinho.',
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' },
+        og && (og.atividades || '').trim() ? h('button', { class: 'btn small', onclick: () => { d.atividades = ((d.atividades ? d.atividades + '\n' : '') + og.atividades).trim(); agendarSalvar(); render(); toast('Atividades de ' + ref + ' copiadas. Ajuste o que mudou.'); } }, 'Repetir as atividades de ' + ref) : '',
+        h('button', { class: 'btn small', onclick: () => { DISCIPLINAS.forEach(([k]) => (d.producao[k] || []).forEach(x => { x.efet = 0; x.falt = 0; })); (d.indireta || []).forEach(x => { x.efet = 0; x.falt = 0; }); agendarSalvar(); render(); toast('Efetivo zerado. Preencha só quem trabalhou hoje.'); } }, 'Zerar efetivo')));
+    box.append(tip);
+  }
   const prod = h('div', { class: 'card' }, h('h2', null, 'Controle de equipe de produção', h('span', null, 'Efetivo, faltas e total por função')), h('div', { class: 'eq-grid' },
     DISCIPLINAS.map(([k, nomeD]) => { d.producao[k] = d.producao[k] || []; return h('div', { class: 'eq-box' }, h('h3', null, nomeD), tabelaEquipe(d.producao[k])); })));
   box.append(prod);
