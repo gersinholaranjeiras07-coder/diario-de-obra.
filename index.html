@@ -529,6 +529,42 @@ function cartaoPdf(d) {
   return c;
 }
 
+/* ---------- quadro de cobrança por engenheiro ---------- */
+function estatEngenheiros(n) {
+  const iso = x => x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate());
+  const piso = S.rdos.map(r => r.data).sort()[0] || '0000-00-00';
+  const dias = [], fim = new Date(hoje() + 'T12:00:00'); fim.setDate(fim.getDate() - 1);
+  for (let x = new Date(fim), k = 0; k < n; x.setDate(x.getDate() - 1), k++) { const w = x.getDay(); if (w > 0 && w < 6 && iso(x) >= piso) dias.push(iso(x)); }
+  dias.reverse();
+  const m = {};
+  S.obras.filter(o => (o.status || 'Ativa') === 'Ativa').forEach(o => equipeObra(o).forEach(id => { (m[id] = m[id] || { id, obras: [] }).obras.push(o); }));
+  return Object.values(m).map(e => {
+    const ini = e.obras.map(o => o.inicio || '0000-00-00').sort()[0];
+    const esp = dias.filter(d => d >= ini), meus = S.rdos.filter(r => r.autorId === e.id && r.status === 'finalizado'), feitos = new Set(meus.map(r => r.data));
+    let seq = 0; for (let i = esp.length - 1; i >= 0 && !feitos.has(esp[i]); i--) seq++;
+    const faltas = esp.filter(d => !feitos.has(d)).length;
+    const atrasos = meus.filter(r => esp.includes(r.data) && r.updatedAt && iso(new Date(r.updatedAt)) > r.data).length;
+    return { id: e.id, nome: nome(e.id), obras: e.obras.map(o => o.nome), esp: esp.length, ok: esp.length - faltas, faltas, seq, atrasos, pct: esp.length ? Math.round(100 * (esp.length - faltas) / esp.length) : 100 };
+  }).sort((a, b) => b.seq - a.seq || b.faltas - a.faltas || a.pct - b.pct || a.nome.localeCompare(b.nome));
+}
+function cartaoQuadro() {
+  const n = S.quadroDias || 15, L = estatEngenheiros(n), mau = L.filter(x => x.seq >= 2);
+  const sel = h('select', { class: 'noprint', style: 'width:auto', onchange: e => { S.quadroDias = +e.target.value; render(); } },
+    [7, 15, 30].map(v => h('option', { value: v, selected: v === n }, 'últimos ' + v + ' dias')));
+  const c = h('div', { class: 'card' }, h('h2', null, 'Quadro de cobrança por engenheiro', h('span', null, 'Dias úteis, sem contar hoje. Feriados não são descontados.'), h('span', { style: 'margin-left:auto' }, sel)));
+  if (!L.length) { c.append(h('div', { class: 'tip' }, 'Nenhuma obra ativa com engenheiro definido.')); return c; }
+  if (mau.length) c.append(h('div', { class: 'notice', style: 'background:var(--bad-bg);color:var(--bad);margin-bottom:10px' },
+    h('b', null, 'Reincidentes: '), mau.map(x => x.nome + ' (' + x.seq + ' dias úteis seguidos sem enviar)').join(' · ')));
+  const tb = h('tbody');
+  L.forEach(x => tb.append(h('tr', null, h('td', null, h('b', null, x.nome)), h('td', null, x.obras.join(', ')),
+    h('td', { class: 'num' }, x.ok + '/' + x.esp), h('td', { class: 'num' }, h('span', { class: 'pill ' + (x.pct >= 90 ? 'ok' : x.pct >= 70 ? 'warn' : 'bad') }, x.pct + '%')),
+    h('td', { class: 'num' }, x.faltas), h('td', null, x.seq ? h('span', { class: 'pill ' + (x.seq >= 3 ? 'bad' : 'warn') }, x.seq + (x.seq === 1 ? ' dia' : ' dias')) : h('span', { class: 'pill ok' }, 'em dia')),
+    h('td', { class: 'num' }, x.atrasos))));
+  c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Engenheiro', 'Obra(s)', 'Enviou', 'Pontualidade', 'Faltou', 'Seguidos sem enviar', 'Enviou atrasado'].map(t => h('th', null, t)))), tb)));
+  c.append(h('div', { class: 'tip', style: 'margin-top:8px' }, '"Enviou atrasado" é o RDO finalizado depois do dia da obra. A contagem começa na data do primeiro RDO do sistema ou no início da obra.'));
+  return c;
+}
+
 /* ---------- resumo do dia (diretoria) ---------- */
 function dadosResumo(d) {
   return S.obras.filter(o => o.status !== 'Encerrada').map(o => {
@@ -554,6 +590,8 @@ function textoResumo(d) {
   });
   if (nao.length) { T.push('', '*⚠️ NÃO ENVIARAM*'); nao.forEach(x => T.push('• ' + x.o.nome + ' - ' + (x.faltam.join(', ') || 'sem responsável') + (x.rasc.length ? ' (rascunho em aberto)' : ''))); }
   else T.push('', 'Todas as obras ativas enviaram o RDO.');
+  const mau = estatEngenheiros(15).filter(x => x.seq >= 2 || x.faltas >= 3);
+  if (mau.length) { T.push('', '*🚨 REINCIDENTES (últimos 15 dias úteis)*'); mau.forEach(x => T.push('• ' + x.nome + ' - ' + x.faltas + ' falta(s), ' + x.seq + ' dia(s) seguidos sem enviar')); }
   const faltEnv = env.filter(x => x.faltam.length);
   if (faltEnv.length) { T.push('', '*Obras com mais de um engenheiro, ainda sem RDO de:*'); faltEnv.forEach(x => T.push('• ' + x.o.nome + ' - ' + x.faltam.join(', '))); }
   if (par.length) T.push('', 'Paralisadas: ' + par.map(x => x.o.nome).join(', '));
@@ -580,6 +618,7 @@ function telaResumo() {
   if (nao.length) box.append(h('div', { class: 'card', style: 'border-left:4px solid var(--bad)' }, h('h2', null, 'Não enviaram o RDO'),
     nao.map(x => h('div', { class: 'row-pend' }, h('div', null, h('b', null, x.o.nome), h('small', null, (x.faltam.join(', ') || 'sem responsável') + (x.rasc.length ? ' · rascunho em aberto' : '')))))));
   else if (env.length) box.append(h('div', { class: 'tip' }, 'Todas as obras ativas enviaram o RDO neste dia.'));
+  box.append(cartaoQuadro());
   env.forEach(x => box.append(h('div', { class: 'card' },
     h('h2', null, x.o.nome, h('span', null, x.autores.join(', ') + ' · ' + x.pessoas + ' pessoas · ' + x.fotos + ' foto(s)')),
     x.fin.map(r => h('div', { style: 'margin-bottom:8px' },
