@@ -423,10 +423,11 @@ function render() {
     nav.append(h('button', { 'aria-current': base === k ? 'page' : null, onclick: () => setView(k) }, l)));
   const app = $('#app'); app.replaceChildren();
   const quem = $('#quem'); quem.replaceChildren();
-  if (S.sessao) quem.append(h('span', null, (S.meuNome || '') + (S.admin ? ' (admin)' : '')), h('button', { class: 'btn small', onclick: sair }, 'Sair'));
+  if (S.sessao) quem.append(h('span', null, (S.meuNome || '') + (S.admin ? ' (admin)' : '')), h('button', { class: 'btn small', onclick: () => { S.trocandoSenha = true; render(); } }, 'Trocar senha'), h('button', { class: 'btn small', onclick: sair }, 'Sair'));
   $('#btn-novo').style.display = S.sessao ? '' : 'none'; nav.style.display = S.sessao ? '' : 'none';
   if (S.semConfig) return app.append(h('div', { class: 'empty' }, h('h2', null, 'Falta configurar'), S.semConfig));
   if (!S.sessao) return app.append(S.iniciando ? h('div', { class: 'empty' }, 'Carregando…') : telaLogin());
+  if (S.recuperando || S.trocandoSenha) return app.append(telaNovaSenha());
   if (S.erro) return app.append(h('div', { class: 'empty' }, h('h2', null, 'Não foi possível carregar'), S.erro));
   if (!(S.loaded.obras && S.loaded.rdos)) return app.append(h('div', { class: 'empty' }, S.demora ? 'Está demorando mais que o normal. Verifique a conexão e recarregue a página.' : 'Carregando…'));
   if (S.editor) return app.append(telaEditor());
@@ -547,7 +548,7 @@ async function carregarEquipe() {
 }
 async function cobrarAgora(id, quem) {
   if (!confirm('Enviar a cobrança no WhatsApp para ' + quem + ' agora?')) return;
-  const { data, error } = await sb.rpc('cobrar_agora', id ? { alvo: id } : {});
+  const { data, error } = await sb.rpc('cobrar_agora', { alvo: id || null });
   if (error) return toast('Não enviou: ' + error.message, true);
   if (!data || !data.length) return toast('Ninguém pendente: todos já finalizaram o RDO de hoje.');
   const ok = data.filter(x => x.enviado).map(x => x.pessoa), nao = data.filter(x => !x.enviado);
@@ -556,7 +557,7 @@ async function cobrarAgora(id, quem) {
 }
 function cartaoEquipe() {
   const c = h('div', { class: 'card', style: 'margin-top:18px' }, h('h2', null, 'Equipe e cobrança no WhatsApp'),
-    h('p', { style: 'color:var(--muted);margin:0 0 10px' }, 'Quem tiver celular e estiver marcado recebe a cobrança no WhatsApp, em dia útil, se não finalizar o RDO até as 17h. Use DDD + número, só dígitos (ex.: 71999998888).'));
+    h('p', { style: 'color:var(--muted);margin:0 0 10px' }, 'Botão WhatsApp: abre o seu WhatsApp com a mensagem pronta, é só enviar (funciona já). Botão Cobrar agora e o aviso das 17h: automáticos, dependem da Meta. Celular com DDD, só dígitos (ex.: 71999998888).'));
   if (!S.equipe) { carregarEquipe(); c.append(h('div', { class: 'empty' }, 'Carregando…')); return c; }
   if (S.equipeErro) { c.append(h('div', { class: 'notice' }, S.equipeErro + ' (rode o arquivo cobranca.sql no Supabase para ativar este recurso)')); return c; }
   c.append(h('div', { style: 'margin:0 0 10px' }, h('button', { class: 'btn primary', onclick: () => cobrarAgora(null, 'todos que ainda não finalizaram o RDO de hoje') }, 'Cobrar agora quem ainda não finalizou')));
@@ -571,10 +572,18 @@ function cartaoEquipe() {
       if (error) return toast('Não salvou: ' + error.message, true);
       pf.celular = num || null; pf.cobrar = cob.checked; cel.value = num; toast('Salvo.');
     } }, 'Salvar');
-    const cobrar = h('button', { class: 'btn small', title: 'Envia a cobrança no WhatsApp agora', onclick: () => cobrarAgora(pf.id, pf.nome) }, 'Cobrar agora');
-    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', { style: 'white-space:nowrap;display:flex;gap:6px' }, salvar, cobrar)));
+    const cobrar = h('button', { class: 'btn small', title: 'Envia a cobrança no WhatsApp agora (automático, precisa da Meta)', onclick: () => cobrarAgora(pf.id, pf.nome) }, 'Cobrar agora');
+    const feito = S.rdos.some(r => r.autorId === pf.id && r.data === hoje() && r.status === 'finalizado');
+    const zap = h('button', { class: 'btn small', title: 'Abre o seu WhatsApp com a mensagem pronta', onclick: () => {
+      const num = (cel.value || pf.celular || '').replace(/\D/g, '');
+      if (num.length < 10) return toast('Digite o celular e clique em Salvar primeiro.', true);
+      const site = location.href.split('#')[0];
+      const msg = 'Olá ' + ((pf.nome || '').split(' ')[0] || '') + ', o RDO de hoje ainda não foi finalizado. Acesse o Diário de Obra da Artech e conclua: ' + site;
+      window.open('https://wa.me/' + (num.length <= 11 ? '55' + num : num) + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+    } }, 'WhatsApp');
+    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, pf.papel === 'admin' ? '—' : h('span', { class: 'pill ' + (feito ? 'ok' : 'warn') }, feito ? 'Finalizado' : 'Pendente')), h('td', { style: 'white-space:nowrap;display:flex;gap:6px;flex-wrap:wrap' }, salvar, zap, cobrar)));
   });
-  c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Celular (WhatsApp)', 'Cobrar', ''].map(t => h('th', null, t)))), tb)));
+  c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Celular (WhatsApp)', 'Cobrar', 'RDO de hoje', ''].map(t => h('th', null, t)))), tb)));
   return c;
 }
 function formObra() {
@@ -834,7 +843,31 @@ function telaLogin() {
     h('form', { onsubmit: ir }, h('div', { class: 'fgrid', style: 'grid-template-columns:1fr' },
       h('div', { class: 'field' }, h('label', { for: 'lg-email' }, 'E-mail'), email), h('div', { class: 'field' }, h('label', { for: 'lg-senha' }, 'Senha'), senha)),
       msg, h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:12px;width:100%' }, 'Entrar')),
-    h('p', { style: 'color:var(--muted);font-size:13px' }, 'Esqueceu a senha? Peça ao administrador para redefinir.'));
+    h('p', { style: 'color:var(--muted);font-size:13px' }, 'Esqueceu a senha? ', h('a', { href: '#', onclick: async ev => {
+      ev.preventDefault(); const em = email.value.trim();
+      if (!em) { msg.textContent = 'Digite seu e-mail acima e clique em "Esqueceu a senha?" de novo.'; msg.style.display = ''; return; }
+      const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+      msg.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Se este e-mail tiver cadastro, enviamos um link para criar a nova senha. Veja também o spam.'; msg.style.display = '';
+    } }, 'Receber link por e-mail'), ' ou peça ao administrador.'));
+}
+function telaNovaSenha() {
+  const n1 = h('input', { id: 'ns1', type: 'password', autocomplete: 'new-password' });
+  const n2 = h('input', { id: 'ns2', type: 'password', autocomplete: 'new-password' });
+  const msg = h('div', { class: 'notice', style: 'display:none', role: 'alert' });
+  const ok = async ev => {
+    ev.preventDefault(); msg.style.display = 'none';
+    const erro = t => { msg.textContent = t; msg.style.display = ''; };
+    if (n1.value.length < 8) return erro('A senha precisa ter pelo menos 8 caracteres.');
+    if (n1.value !== n2.value) return erro('As duas senhas não são iguais.');
+    const { error } = await sb.auth.updateUser({ password: n1.value });
+    if (error) return erro('Não foi possível trocar: ' + error.message);
+    S.recuperando = false; S.trocandoSenha = false; toast('Senha trocada.'); render();
+  };
+  return h('div', { class: 'card', style: 'max-width:420px;margin:40px auto' }, h('h2', null, S.recuperando ? 'Criar nova senha' : 'Trocar minha senha'),
+    h('form', { onsubmit: ok }, h('div', { class: 'fgrid', style: 'grid-template-columns:1fr' },
+      h('div', { class: 'field' }, h('label', { for: 'ns1' }, 'Nova senha (mínimo 8 caracteres)'), n1), h('div', { class: 'field' }, h('label', { for: 'ns2' }, 'Repita a nova senha'), n2)),
+      msg, h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:12px;width:100%' }, 'Salvar nova senha'),
+      S.recuperando ? '' : h('button', { class: 'btn', type: 'button', style: 'margin-top:8px;width:100%', onclick: () => { S.trocandoSenha = false; render(); } }, 'Cancelar')));
 }
 async function aposLogin(sessao) {
   S.sessao = sessao; S.uid = sessao.user.id;
@@ -874,6 +907,7 @@ async function iniciar() {
     dd.onState(({ state }) => { const a = S.ditandoPara; if (!a) return; const on = state === 'listening'; a.btn.textContent = on ? 'Parar ditado' : 'Ditar por voz'; a.btn.classList.toggle('on', on); if (!on) S.ditandoPara = null; });
   }
   sb.auth.onAuthStateChange((ev, sessao) => {
+    if (ev === 'PASSWORD_RECOVERY') { S.recuperando = true; if (S.sessao) render(); }
     if (sessao && !S.sessao) setTimeout(() => aposLogin(sessao), 0);
     else if (!sessao && S.sessao) { S.sessao = null; S.uid = null; S.admin = false; S.obras = []; S.rdos = []; S.loaded = { obras: false, rdos: false }; S.editor = null; S.detailId = null; render(); }
   });
