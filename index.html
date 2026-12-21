@@ -401,6 +401,7 @@ const numeroRdo = (o, r) => ((o && num(o.rdoInicial)) || 1) - 1 + new Set(S.rdos
 const ordenar = l => [...l].sort((a, b) => (b.data || '').localeCompare(a.data || '') || num(b.updatedAt) - num(a.updatedAt));
 const ultimoAntes = (obraId, data) => { const l = S.rdos.filter(r => r.obraId === obraId && r.data < data), m = l.filter(r => r.autorId === S.uid); return ordenar(m.length ? m : (S.admin ? l : []))[0]; };
 const ultimoRdo = (obraId, meu) => { const l = S.rdos.filter(r => r.obraId === obraId), m = meu ? l.filter(r => r.autorId === S.uid) : []; return ordenar(m.length ? m : l)[0]; };
+const capNome = t => String(t || '').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\s(D[aeo]s?|E)(?=\s)/g, x => x.toLowerCase());
 const nome = id => (id && S.names[id]) || 'Colega';
 function prazo(obra, data) {
   if (!obra || !obra.inicio || !obra.termino) return null;
@@ -581,7 +582,7 @@ async function carregarEquipe() {
   if (S.equipeCarregando) return; S.equipeCarregando = true;
   const { data, error } = await sb.from('perfis').select('id,nome,papel,celular,cobrar,usuario').order('nome');
   S.equipeCarregando = false;
-  if (error) { S.equipeErro = error.message; S.equipe = []; } else { S.equipe = data; S.equipeErro = ''; }
+  if (error) { S.equipeErro = error.message; S.equipe = []; } else { S.equipe = data.map(x => Object.assign({}, x, { nome: capNome(x.nome) })); S.equipeErro = ''; }
   render();
 }
 async function cobrarAgora(id, quem) {
@@ -614,7 +615,7 @@ function cartaoEquipe() {
         const t = pap.value === 'admin' ? 'Dar acesso de ADMINISTRADOR a ' + (nom.value || pf.nome) + '?\n\nEle passa a ver todas as obras e RDOs, cadastrar e excluir obras e mudar o papel das pessoas.' : 'Tornar ' + (nom.value || pf.nome) + ' apenas ENGENHEIRO?\n\nEle deixa de ver as obras dos outros e de administrar o sistema.';
         if (!confirm(t)) { pap.value = pf.papel === 'admin' ? 'admin' : 'engenheiro'; return; }
       }
-      const nm = nom.value.trim().replace(/\s+/g, ' ');
+      const nm = capNome(nom.value);
       if (!nm) return toast('O nome não pode ficar vazio.', true);
       const u = usu.value.trim().toLowerCase().replace(/\s+/g, '');
       if (u && !/^[a-z0-9._-]{2,30}$/.test(u)) return toast('Usuário: só letras sem acento, números, ponto, traço ou sublinhado.', true);
@@ -936,7 +937,7 @@ async function carregar(qual) {
   try {
     if (!qual || qual === 'obras') { const { data, error } = await sb.from('obras').select('*'); if (error) throw error; S.obras = data.map(mapObra); S.loaded.obras = true; }
     if (!qual || qual === 'rdos') { const { data, error } = await sb.from('rdos').select('*').order('data', { ascending: false }).limit(2000); if (error) throw error; S.rdos = data.map(mapRdo); S.loaded.rdos = true; }
-    const { data: ps } = await sb.from('perfis').select('id,nome'); (ps || []).forEach(p => { S.names[p.id] = p.nome || ''; });
+    const { data: ps } = await sb.from('perfis').select('id,nome'); (ps || []).forEach(p => { S.names[p.id] = capNome(p.nome); });
     S.erro = '';
   } catch (e) { S.erro = 'Não foi possível carregar os dados. ' + (e.message || e); }
   aoMudar();
@@ -988,7 +989,7 @@ function telaNovaSenha() {
 async function aposLogin(sessao) {
   S.sessao = sessao; S.uid = sessao.user.id;
   const { data } = await sb.from('perfis').select('nome,papel').eq('id', S.uid).maybeSingle();
-  S.meuNome = (data && data.nome) || sessao.user.email; S.admin = !!(data && data.papel === 'admin');
+  S.meuNome = (data && data.nome) ? capNome(data.nome) : sessao.user.email; S.admin = !!(data && data.papel === 'admin');
   render(); await carregar(); inscrever();
 }
 function inscrever() {
