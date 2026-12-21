@@ -533,7 +533,8 @@ function telaObras() {
     S.obras.slice().sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).forEach(o => tb.append(h('tr', null,
       h('td', null, h('b', null, o.nome)), h('td', null, o.cliente || '—'), h('td', null, o.local || '—'), h('td', null, o.engenheiro || '—'),
       h('td', { class: 'num' }, fmtData(o.inicio) + ' a ' + fmtData(o.termino)), h('td', null, o.status || 'Ativa'),
-      h('td', null, h('button', { class: 'btn small', onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar')))));
+      h('td', { style: 'white-space:nowrap;display:flex;gap:6px' }, h('button', { class: 'btn small', onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar'),
+        S.admin ? h('button', { class: 'btn small', style: 'color:var(--bad)', onclick: () => excluirObra(o) }, 'Excluir') : ''))));
     box.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Obra', 'Contratante', 'Local', 'Engenheiro', 'Período', 'Situação', ''].map(t => h('th', null, t)))), tb)));
   }
   if (S.admin && !S.obraForm) box.append(cartaoEquipe());
@@ -624,6 +625,19 @@ function formObra() {
       campo('Início contratual', 'inicio', { t: 'date' }), campo('Término contratual', 'termino', { t: 'date' }), campo('Situação', 'status', { sel: ['Ativa', 'Paralisada', 'Encerrada'] })),
     h('div', { style: 'display:flex;gap:8px;margin-top:12px' },
       h('button', { class: 'btn primary', onclick: salvarObra }, 'Salvar obra'), h('button', { class: 'btn', onclick: () => { S.obraForm = null; render(); } }, 'Cancelar')));
+}
+async function excluirObra(o) {
+  const rs = S.rdos.filter(r => r.obraId === o.id);
+  const aviso = 'Excluir a obra "' + o.nome + '"?\n\n' + (rs.length ? 'Isso também apaga os ' + rs.length + ' RDO(s) e as fotos dessa obra, e não tem volta.' : 'Ela não tem nenhum RDO.') + '\n\nSe só quer tirar a obra do painel, use "Editar" e mude a situação para Encerrada.';
+  if (!confirm(aviso)) return;
+  if (rs.length && !confirm('Confirma mesmo? Os ' + rs.length + ' RDO(s) serão apagados para sempre.')) return;
+  try {
+    const caminhos = rs.flatMap(r => (r.fotos || []).map(f => f.path)).filter(Boolean);
+    const { error } = await sb.from('obras').delete().eq('id', o.id);
+    if (error) throw error;
+    if (caminhos.length) { try { await sb.storage.from('fotos').remove(caminhos); } catch (e) { /* fotos órfãs não atrapalham */ } }
+    await carregar(); toast('Obra excluída.'); render();
+  } catch (e) { toast('Não foi possível excluir: ' + (e.message || e), true); }
 }
 async function salvarObra() {
   const f = S.obraForm;
