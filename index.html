@@ -442,7 +442,7 @@ function telaPainel() {
   box.append(h('div', { class: 'page-h' }, h('div', { style: 'margin-right:auto' }, h('h1', null, 'Painel das obras'), h('p', null, diaSemana(d) + ', ' + fmtData(d)))));
   if (!S.obras.length) {
     box.append(h('div', { class: 'empty' }, h('h2', null, 'Nenhuma obra cadastrada'), 'Cadastre a primeira obra para os engenheiros começarem a lançar os diários.',
-      S.admin ? h('div', null, h('button', { class: 'btn primary', onclick: () => { S.obraForm = {}; setView('obras'); } }, 'Cadastrar obra')) : h('div', { style: 'margin-top:10px' }, 'Peça ao administrador para cadastrar as obras.')));
+      h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn primary', onclick: () => { S.obraForm = {}; setView('obras'); } }, 'Cadastrar obra'))));
     return box;
   }
   const hojeRdos = S.rdos.filter(r => r.data === d && ativas.some(o => o.id === r.obraId));
@@ -524,8 +524,8 @@ function telaDiarios() {
 /* ---------- obras ---------- */
 function telaObras() {
   const box = h('div');
-  box.append(h('div', { class: 'page-h' }, h('div', { style: 'margin-right:auto' }, h('h1', null, 'Obras'), h('p', null, 'Cadastre as obras e os prazos. O painel usa essas datas para comparar avanço físico e prazo.')),
-    h('button', { class: 'btn primary', disabled: !S.admin, title: S.admin ? '' : 'Só o administrador cadastra obras', onclick: () => { S.obraForm = {}; render(); } }, 'Nova obra')));
+  box.append(h('div', { class: 'page-h' }, h('div', { style: 'margin-right:auto' }, h('h1', null, 'Obras'), h('p', null, 'Cadastre as suas obras e os prazos. O painel usa essas datas para comparar avanço físico e prazo.')),
+    h('button', { class: 'btn primary', onclick: () => { S.obraForm = {}; render(); } }, 'Nova obra')));
   if (S.obraForm) box.append(formObra());
   if (!S.obras.length && !S.obraForm) box.append(h('div', { class: 'empty' }, 'Nenhuma obra cadastrada ainda.'));
   if (S.obras.length) {
@@ -533,7 +533,7 @@ function telaObras() {
     S.obras.slice().sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).forEach(o => tb.append(h('tr', null,
       h('td', null, h('b', null, o.nome)), h('td', null, o.cliente || '—'), h('td', null, o.local || '—'), h('td', null, o.engenheiro || '—'),
       h('td', { class: 'num' }, fmtData(o.inicio) + ' a ' + fmtData(o.termino)), h('td', null, o.status || 'Ativa'),
-      h('td', null, h('button', { class: 'btn small', disabled: !S.admin, onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar')))));
+      h('td', null, h('button', { class: 'btn small', onclick: () => { S.obraForm = { ...o }; render(); window.scrollTo(0, 0); } }, 'Editar')))));
     box.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Obra', 'Contratante', 'Local', 'Engenheiro', 'Período', 'Situação', ''].map(t => h('th', null, t)))), tb)));
   }
   if (S.admin && !S.obraForm) box.append(cartaoEquipe());
@@ -590,6 +590,7 @@ function cartaoEquipe() {
   return c;
 }
 function campoResponsavel(f) {
+  if (!S.admin) { f.engenheiroId = S.uid; f.engenheiro = S.meuNome; return h('div', { class: 'field' }, h('label', null, 'Responsável Artech (nome)'), h('input', { value: S.meuNome || '', disabled: true }), h('small', { style: 'color:var(--muted)' }, 'A obra fica no seu nome.')); }
   const pess = Object.entries(S.names).filter(([, n]) => (n || '').trim()).map(([id, n]) => ({ id, nome: n.trim() })).sort((a, b) => a.nome.localeCompare(b.nome));
   const atual = (f.engenheiro || '').trim();
   let idSel = f.engenheiroId && pess.some(x => x.id === f.engenheiroId) ? f.engenheiroId : '';
@@ -628,6 +629,7 @@ async function salvarObra() {
   const f = S.obraForm;
   if (!(f.nome || '').trim()) return toast('Informe o nome da obra.', true);
   if (f.inicio && f.termino && f.termino < f.inicio) return toast('O término não pode ser antes do início.', true);
+  if (!S.admin) { f.engenheiroId = S.uid; f.engenheiro = S.meuNome; }
   const id = f.id || ('o' + Math.random().toString(36).slice(2, 9));
   const dado = { nome: f.nome.trim(), cliente: f.cliente || '', local: f.local || '', objeto: f.objeto || '', engenheiro: f.engenheiro || '', engenheiroId: f.engenheiroId || '', cargo: f.cargo || 'Supervisor', responsavelCliente: f.responsavelCliente || '', cargoCliente: f.cargoCliente || 'Engenheiro', rdoInicial: Number(f.rdoInicial) || 1, inicio: f.inicio || '', termino: f.termino || '', status: f.status || 'Ativa' };
   try { const { error } = await sb.from('obras').upsert({ id, dados: dado }); if (error) throw error; await carregar('obras'); S.obraForm = null; toast('Obra salva.'); render(); } catch (e) { toast('Não foi possível salvar: ' + (e.message || e), true); }
