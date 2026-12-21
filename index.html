@@ -646,6 +646,14 @@ function campoEquipeObra(f) {
   return h('div', { class: 'field full' }, h('label', null, 'Outros engenheiros que também lançam RDO nesta obra'), caixa,
     h('small', { style: 'color:var(--muted)' }, 'Cada um lança o próprio RDO e só vê o dele. O responsável acima também entra na equipe e na cobrança.'));
 }
+function campoCargo(f) {
+  const lista = ['Supervisor', 'Coordenador'];
+  if (!f.cargo) f.cargo = 'Supervisor';
+  if (!lista.includes(f.cargo)) lista.push(f.cargo);
+  const sel = h('select', { id: 'ob-cargo', onchange: e => f.cargo = e.target.value });
+  lista.forEach(c => { const o = h('option', { value: c }, c); if (c === f.cargo) o.selected = true; sel.append(o); });
+  return h('div', { class: 'field' }, h('label', { for: 'ob-cargo' }, 'Cargo do responsável'), sel);
+}
 function campoResponsavel(f) {
   if (!S.admin) { f.engenheiroId = S.uid; f.engenheiro = S.meuNome; return h('div', { class: 'field' }, h('label', null, 'Responsável Artech (nome)'), h('input', { value: S.meuNome || '', disabled: true }), h('small', { style: 'color:var(--muted)' }, 'A obra fica no seu nome.')); }
   const pess = Object.entries(S.names).filter(([, n]) => (n || '').trim()).map(([id, n]) => ({ id, nome: n.trim() })).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -675,7 +683,7 @@ function formObra() {
   return h('div', { class: 'card' }, h('h2', null, f.id ? 'Editar obra' : 'Nova obra'),
     h('div', { class: 'fgrid' }, campo('Nome da obra', 'nome', { cls: 'span2' }), campo('Cliente (como no RDO)', 'cliente'), campo('Local / endereço', 'local', { cls: 'span2' }),
       campo('Objeto do contrato', 'objeto', { cls: 'full' }),
-      campoResponsavel(f), campo('Cargo (ex.: Supervisor)', 'cargo'), S.admin ? campoEquipeObra(f) : '',
+      campoResponsavel(f), campoCargo(f), S.admin ? campoEquipeObra(f) : '',
       campo('Responsável do cliente (nome)', 'responsavelCliente'), campo('Cargo no cliente (ex.: Engenheiro)', 'cargoCliente'),
       campo('Nº do primeiro RDO neste sistema', 'rdoInicial', { t: 'number' }),
       campo('Início contratual', 'inicio', { t: 'date' }), campo('Término contratual', 'termino', { t: 'date' }), campo('Situação', 'status', { sel: ['Ativa', 'Paralisada', 'Encerrada'] })),
