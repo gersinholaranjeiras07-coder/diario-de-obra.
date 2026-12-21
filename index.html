@@ -541,7 +541,7 @@ function telaObras() {
 }
 async function carregarEquipe() {
   if (S.equipeCarregando) return; S.equipeCarregando = true;
-  const { data, error } = await sb.from('perfis').select('id,nome,papel,celular,cobrar').order('nome');
+  const { data, error } = await sb.from('perfis').select('id,nome,papel,celular,cobrar,usuario').order('nome');
   S.equipeCarregando = false;
   if (error) { S.equipeErro = error.message; S.equipe = []; } else { S.equipe = data; S.equipeErro = ''; }
   render();
@@ -556,21 +556,24 @@ async function cobrarAgora(id, quem) {
   if (nao.length) setTimeout(() => toast(nao.map(x => x.pessoa + ': ' + x.motivo).join(' · '), true), ok.length ? 2500 : 0);
 }
 function cartaoEquipe() {
-  const c = h('div', { class: 'card', style: 'margin-top:18px' }, h('h2', null, 'Equipe e cobrança no WhatsApp'),
+  const c = h('div', { class: 'card', style: 'margin-top:18px' }, h('h2', null, 'Equipe, usuários e cobrança'),
     h('p', { style: 'color:var(--muted);margin:0 0 10px' }, 'Botão WhatsApp: abre o seu WhatsApp com a mensagem pronta, é só enviar (funciona já). Botão Cobrar agora e o aviso das 17h: automáticos, dependem da Meta. Celular com DDD, só dígitos (ex.: 71999998888).'));
   if (!S.equipe) { carregarEquipe(); c.append(h('div', { class: 'empty' }, 'Carregando…')); return c; }
   if (S.equipeErro) { c.append(h('div', { class: 'notice' }, S.equipeErro + ' (rode o arquivo cobranca.sql no Supabase para ativar este recurso)')); return c; }
   c.append(h('div', { style: 'margin:0 0 10px' }, h('button', { class: 'btn primary', onclick: () => cobrarAgora(null, 'todos que ainda não finalizaram o RDO de hoje') }, 'Cobrar agora quem ainda não finalizou')));
   const tb = h('tbody');
   S.equipe.forEach(pf => {
+    const usu = h('input', { type: 'text', autocapitalize: 'none', placeholder: 'usuário', value: pf.usuario || '', style: 'min-width:110px' });
     const cel = h('input', { type: 'tel', inputmode: 'numeric', placeholder: '71999998888', value: pf.celular || '', style: 'min-width:150px' });
     const cob = h('input', { type: 'checkbox', checked: pf.cobrar !== false, 'aria-label': 'Cobrar RDO' });
     const salvar = h('button', { class: 'btn small', onclick: async () => {
       const num = cel.value.replace(/\D/g, '');
       if (num && (num.length < 10 || num.length > 13)) return toast('Celular inválido. Use DDD + número.', true);
-      const { error } = await sb.from('perfis').update({ celular: num || null, cobrar: cob.checked }).eq('id', pf.id);
-      if (error) return toast('Não salvou: ' + error.message, true);
-      pf.celular = num || null; pf.cobrar = cob.checked; cel.value = num; toast('Salvo.');
+      const u = usu.value.trim().toLowerCase().replace(/\s+/g, '');
+      if (u && !/^[a-z0-9._-]{2,30}$/.test(u)) return toast('Usuário: só letras sem acento, números, ponto, traço ou sublinhado.', true);
+      const { error } = await sb.from('perfis').update({ celular: num || null, cobrar: cob.checked, usuario: u || null }).eq('id', pf.id);
+      if (error) return toast(/duplicate|unique/i.test(error.message) ? 'Esse usuário já está em uso.' : 'Não salvou: ' + error.message, true);
+      pf.celular = num || null; pf.cobrar = cob.checked; pf.usuario = u || null; cel.value = num; usu.value = u; toast('Salvo.');
     } }, 'Salvar');
     const cobrar = h('button', { class: 'btn small', title: 'Envia a cobrança no WhatsApp agora (automático, precisa da Meta)', onclick: () => cobrarAgora(pf.id, pf.nome) }, 'Cobrar agora');
     const feito = S.rdos.some(r => r.autorId === pf.id && r.data === hoje() && r.status === 'finalizado');
@@ -581,10 +584,30 @@ function cartaoEquipe() {
       const msg = 'Olá ' + ((pf.nome || '').split(' ')[0] || '') + ', o RDO de hoje ainda não foi finalizado. Acesse o Diário de Obra da Artech e conclua: ' + site;
       window.open('https://wa.me/' + (num.length <= 11 ? '55' + num : num) + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
     } }, 'WhatsApp');
-    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, pf.papel === 'admin' ? '—' : h('span', { class: 'pill ' + (feito ? 'ok' : 'warn') }, feito ? 'Finalizado' : 'Pendente')), h('td', { style: 'white-space:nowrap;display:flex;gap:6px;flex-wrap:wrap' }, salvar, zap, cobrar)));
+    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, usu), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, pf.papel === 'admin' ? '—' : h('span', { class: 'pill ' + (feito ? 'ok' : 'warn') }, feito ? 'Finalizado' : 'Pendente')), h('td', { style: 'white-space:nowrap;display:flex;gap:6px;flex-wrap:wrap' }, salvar, zap, cobrar)));
   });
-  c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Celular (WhatsApp)', 'Cobrar', 'RDO de hoje', ''].map(t => h('th', null, t)))), tb)));
+  c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Usuário (login)', 'Celular (WhatsApp)', 'Cobrar', 'RDO de hoje', ''].map(t => h('th', null, t)))), tb)));
   return c;
+}
+function campoResponsavel(f) {
+  const pess = Object.entries(S.names).filter(([, n]) => (n || '').trim()).map(([id, n]) => ({ id, nome: n.trim() })).sort((a, b) => a.nome.localeCompare(b.nome));
+  const atual = (f.engenheiro || '').trim();
+  let idSel = f.engenheiroId && pess.some(x => x.id === f.engenheiroId) ? f.engenheiroId : '';
+  if (!idSel && atual) { const m = pess.filter(x => x.nome === atual); if (m.length === 1) idSel = m[0].id; }
+  if (idSel && !f.engenheiroId) f.engenheiroId = idSel;
+  const fora = !!atual && !idSel;
+  const txt = h('input', { id: 'ob-engenheiro-outro', type: 'text', placeholder: 'Digite o nome', value: fora ? atual : '', style: 'margin-top:6px;' + (fora ? '' : 'display:none'), oninput: e => { f.engenheiro = e.target.value; f.engenheiroId = ''; } });
+  const sel = h('select', { id: 'ob-engenheiro', onchange: e => {
+    const v = e.target.value;
+    if (v === '__outro') { txt.style.display = ''; txt.focus(); f.engenheiro = txt.value; f.engenheiroId = ''; }
+    else { txt.style.display = 'none'; const x = pess.find(y => y.id === v); f.engenheiroId = v; f.engenheiro = x ? x.nome : ''; }
+  } });
+  const op = (v, t, on) => { const o = h('option', { value: v }, t); if (on) o.selected = true; sel.append(o); };
+  op('', 'Selecione o responsável…', !atual);
+  pess.forEach(x => op(x.id, x.nome, x.id === idSel));
+  op('__outro', 'Outro (digitar o nome)', fora);
+  return h('div', { class: 'field' }, h('label', { for: 'ob-engenheiro' }, 'Responsável Artech (nome)'), sel, txt,
+    h('small', { style: 'color:var(--muted)' }, 'Quem for escolhido da lista recebe a cobrança do RDO desta obra.'));
 }
 function formObra() {
   const f = S.obraForm;
@@ -594,7 +617,7 @@ function formObra() {
   return h('div', { class: 'card' }, h('h2', null, f.id ? 'Editar obra' : 'Nova obra'),
     h('div', { class: 'fgrid' }, campo('Nome da obra', 'nome', { cls: 'span2' }), campo('Cliente (como no RDO)', 'cliente'), campo('Local / endereço', 'local', { cls: 'span2' }),
       campo('Objeto do contrato', 'objeto', { cls: 'full' }),
-      campo('Responsável Artech (nome)', 'engenheiro'), campo('Cargo (ex.: Supervisor)', 'cargo'),
+      campoResponsavel(f), campo('Cargo (ex.: Supervisor)', 'cargo'),
       campo('Responsável do cliente (nome)', 'responsavelCliente'), campo('Cargo no cliente (ex.: Engenheiro)', 'cargoCliente'),
       campo('Nº do primeiro RDO neste sistema', 'rdoInicial', { t: 'number' }),
       campo('Início contratual', 'inicio', { t: 'date' }), campo('Término contratual', 'termino', { t: 'date' }), campo('Situação', 'status', { sel: ['Ativa', 'Paralisada', 'Encerrada'] })),
@@ -606,7 +629,7 @@ async function salvarObra() {
   if (!(f.nome || '').trim()) return toast('Informe o nome da obra.', true);
   if (f.inicio && f.termino && f.termino < f.inicio) return toast('O término não pode ser antes do início.', true);
   const id = f.id || ('o' + Math.random().toString(36).slice(2, 9));
-  const dado = { nome: f.nome.trim(), cliente: f.cliente || '', local: f.local || '', objeto: f.objeto || '', engenheiro: f.engenheiro || '', cargo: f.cargo || 'Supervisor', responsavelCliente: f.responsavelCliente || '', cargoCliente: f.cargoCliente || 'Engenheiro', rdoInicial: Number(f.rdoInicial) || 1, inicio: f.inicio || '', termino: f.termino || '', status: f.status || 'Ativa' };
+  const dado = { nome: f.nome.trim(), cliente: f.cliente || '', local: f.local || '', objeto: f.objeto || '', engenheiro: f.engenheiro || '', engenheiroId: f.engenheiroId || '', cargo: f.cargo || 'Supervisor', responsavelCliente: f.responsavelCliente || '', cargoCliente: f.cargoCliente || 'Engenheiro', rdoInicial: Number(f.rdoInicial) || 1, inicio: f.inicio || '', termino: f.termino || '', status: f.status || 'Ativa' };
   try { const { error } = await sb.from('obras').upsert({ id, dados: dado }); if (error) throw error; await carregar('obras'); S.obraForm = null; toast('Obra salva.'); render(); } catch (e) { toast('Não foi possível salvar: ' + (e.message || e), true); }
 }
 
@@ -835,13 +858,19 @@ function aoMudar() { if (!S.editor && !S.obraForm && !$('#n-obra')) render(); }
 async function entrar(email, senha) { const { error } = await sb.auth.signInWithPassword({ email, password: senha }); return error; }
 async function sair() { await sb.auth.signOut(); }
 function telaLogin() {
-  const email = h('input', { id: 'lg-email', type: 'email', autocomplete: 'username', placeholder: 'seu e-mail' });
+  const email = h('input', { id: 'lg-email', type: 'text', autocapitalize: 'none', autocorrect: 'off', autocomplete: 'username', placeholder: 'seu usuário ou e-mail' });
   const senha = h('input', { id: 'lg-senha', type: 'password', autocomplete: 'current-password' });
   const msg = h('div', { class: 'notice', style: 'display:none', role: 'alert' });
-  const ir = async ev => { ev.preventDefault(); msg.style.display = 'none'; const e = await entrar(email.value.trim(), senha.value); if (e) { msg.textContent = 'E-mail ou senha incorretos.'; msg.style.display = ''; } };
+  const ir = async ev => {
+    ev.preventDefault(); msg.style.display = 'none';
+    let login = email.value.trim();
+    if (login && !login.includes('@')) { const { data } = await sb.rpc('email_do_usuario', { u: login }); login = data || ''; }
+    const e = login ? await entrar(login, senha.value) : true;
+    if (e) { msg.textContent = 'Usuário/e-mail ou senha incorretos.'; msg.style.display = ''; }
+  };
   return h('div', { class: 'card', style: 'max-width:420px;margin:40px auto' }, h('h2', null, 'Entrar'),
     h('form', { onsubmit: ir }, h('div', { class: 'fgrid', style: 'grid-template-columns:1fr' },
-      h('div', { class: 'field' }, h('label', { for: 'lg-email' }, 'E-mail'), email), h('div', { class: 'field' }, h('label', { for: 'lg-senha' }, 'Senha'), senha)),
+      h('div', { class: 'field' }, h('label', { for: 'lg-email' }, 'Usuário ou e-mail'), email), h('div', { class: 'field' }, h('label', { for: 'lg-senha' }, 'Senha'), senha)),
       msg, h('button', { class: 'btn primary', type: 'submit', style: 'margin-top:12px;width:100%' }, 'Entrar')),
     h('p', { style: 'color:var(--muted);font-size:13px' }, 'Esqueceu a senha? ', h('a', { href: '#', onclick: async ev => {
       ev.preventDefault(); const em = email.value.trim();
