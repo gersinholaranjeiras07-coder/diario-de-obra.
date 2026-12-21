@@ -564,17 +564,20 @@ function cartaoEquipe() {
   c.append(h('div', { style: 'margin:0 0 10px' }, h('button', { class: 'btn primary', onclick: () => cobrarAgora(null, 'todos que ainda não finalizaram o RDO de hoje') }, 'Cobrar agora quem ainda não finalizou')));
   const tb = h('tbody');
   S.equipe.forEach(pf => {
+    const nom = h('input', { type: 'text', placeholder: 'Nome completo', value: pf.nome || '', style: 'min-width:170px' });
     const usu = h('input', { type: 'text', autocapitalize: 'none', placeholder: 'usuário', value: pf.usuario || '', style: 'min-width:110px' });
     const cel = h('input', { type: 'tel', inputmode: 'numeric', placeholder: '71999998888', value: pf.celular || '', style: 'min-width:150px' });
     const cob = h('input', { type: 'checkbox', checked: pf.cobrar !== false, 'aria-label': 'Cobrar RDO' });
     const salvar = h('button', { class: 'btn small', onclick: async () => {
       const num = cel.value.replace(/\D/g, '');
       if (num && (num.length < 10 || num.length > 13)) return toast('Celular inválido. Use DDD + número.', true);
+      const nm = nom.value.trim().replace(/\s+/g, ' ');
+      if (!nm) return toast('O nome não pode ficar vazio.', true);
       const u = usu.value.trim().toLowerCase().replace(/\s+/g, '');
       if (u && !/^[a-z0-9._-]{2,30}$/.test(u)) return toast('Usuário: só letras sem acento, números, ponto, traço ou sublinhado.', true);
-      const { error } = await sb.from('perfis').update({ celular: num || null, cobrar: cob.checked, usuario: u || null }).eq('id', pf.id);
+      const { error } = await sb.from('perfis').update({ nome: nm, celular: num || null, cobrar: cob.checked, usuario: u || null }).eq('id', pf.id);
       if (error) return toast(/duplicate|unique/i.test(error.message) ? 'Esse usuário já está em uso.' : 'Não salvou: ' + error.message, true);
-      pf.celular = num || null; pf.cobrar = cob.checked; pf.usuario = u || null; cel.value = num; usu.value = u; toast('Salvo.');
+      pf.nome = nm; S.names[pf.id] = nm; if (pf.id === S.uid) S.meuNome = nm; pf.celular = num || null; pf.cobrar = cob.checked; pf.usuario = u || null; cel.value = num; usu.value = u; toast('Salvo.'); render();
     } }, 'Salvar');
     const cobrar = h('button', { class: 'btn small', title: 'Envia a cobrança no WhatsApp agora (automático, precisa da Meta)', onclick: () => cobrarAgora(pf.id, pf.nome) }, 'Cobrar agora');
     const feito = S.rdos.some(r => r.autorId === pf.id && r.data === hoje() && r.status === 'finalizado');
@@ -585,7 +588,7 @@ function cartaoEquipe() {
       const msg = 'Olá ' + ((pf.nome || '').split(' ')[0] || '') + ', o RDO de hoje ainda não foi finalizado. Acesse o Diário de Obra da Artech e conclua: ' + site;
       window.open('https://wa.me/' + (num.length <= 11 ? '55' + num : num) + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
     } }, 'WhatsApp');
-    tb.append(h('tr', null, h('td', null, h('b', null, pf.nome || '—')), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, usu), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, pf.papel === 'admin' ? '—' : h('span', { class: 'pill ' + (feito ? 'ok' : 'warn') }, feito ? 'Finalizado' : 'Pendente')), h('td', { style: 'white-space:nowrap;display:flex;gap:6px;flex-wrap:wrap' }, salvar, zap, cobrar)));
+    tb.append(h('tr', null, h('td', null, nom), h('td', null, pf.papel === 'admin' ? 'Administrador' : 'Engenheiro'), h('td', null, usu), h('td', null, cel), h('td', { style: 'text-align:center' }, cob), h('td', null, pf.papel === 'admin' ? '—' : h('span', { class: 'pill ' + (feito ? 'ok' : 'warn') }, feito ? 'Finalizado' : 'Pendente')), h('td', { style: 'white-space:nowrap;display:flex;gap:6px;flex-wrap:wrap' }, salvar, zap, cobrar)));
   });
   c.append(h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null, ['Nome', 'Papel', 'Usuário (login)', 'Celular (WhatsApp)', 'Cobrar', 'RDO de hoje', ''].map(t => h('th', null, t)))), tb)));
   return c;
