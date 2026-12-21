@@ -270,6 +270,9 @@ details.card[open]>summary{border-bottom:1px solid var(--line);padding-bottom:8p
 @media (max-width:700px){.eq-row{grid-template-columns:1fr 56px 56px 36px 26px}}
 </style>
 <style>
+.pdfwrap{position:fixed;left:-12000px;top:0;width:794px;background:#fff}
+.pdfwrap .ficha{font-size:10.5px;min-width:0;box-shadow:none}
+.pdfwrap .f-fotos img{height:150px}
 .quem .btn{background:transparent;border-color:#3a4756;color:#c9d4df}
 .quem .btn:hover{border-color:#8fa0b2;color:#fff}
 .eq-row .fn{line-height:1.2;word-break:break-word}
@@ -473,6 +476,59 @@ function cartaoPendencias(ativas, d) {
     paradas.map(x => x.o.nome + ' (' + (x.ult ? 'último RDO ' + fmtData(x.ult.data) : 'nenhum RDO') + ', ' + x.dias + ' dias úteis)').join(' · ')));
   return c;
 }
+/* ---------- PDF dos RDOs do dia (para enviar à diretoria) ---------- */
+const carregarLib = src => new Promise((ok, erro) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => erro(new Error('Não consegui carregar o gerador de PDF. Verifique a internet.')); document.head.append(s); });
+async function gerarPdfDia(d) {
+  const rs = ordenar(S.rdos.filter(r => r.data === d && r.status === 'finalizado' && S.obras.some(o => o.id === r.obraId && o.status !== 'Encerrada'))).reverse();
+  if (!rs.length) throw new Error('Nenhum RDO finalizado neste dia.');
+  if (!window.html2canvas) await carregarLib('https://cdn.jsdelivr.net/npm/html2canvas-pro@1.5.8/dist/html2canvas-pro.min.js');
+  if (!(window.jspdf && window.jspdf.jsPDF)) await carregarLib('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true }), PW = 210, PH = 297;
+  const wrap = h('div', { class: 'pdfwrap' }); document.body.append(wrap);
+  try {
+    for (let i = 0; i < rs.length; i++) {
+      S.pdfMsg = 'Montando RDO ' + (i + 1) + ' de ' + rs.length + '…'; const m = $('#pdf-msg'); if (m) m.textContent = S.pdfMsg;
+      const f = fichaRdo(rs[i]); wrap.replaceChildren(f); await preencherImagens(f);
+      await Promise.all([...f.querySelectorAll('img')].map(im => im.complete && im.naturalWidth ? 1 : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 15000); })));
+      const cv = await window.html2canvas(f, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+      const hPag = Math.floor(cv.width * PH / PW);
+      for (let y = 0, p = 0; y < cv.height; y += hPag, p++) {
+        const fat = document.createElement('canvas'); fat.width = cv.width; fat.height = Math.min(hPag, cv.height - y);
+        const cx = fat.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, fat.width, fat.height); cx.drawImage(cv, 0, y, cv.width, fat.height, 0, 0, cv.width, fat.height);
+        if (i > 0 || p > 0) doc.addPage();
+        doc.addImage(fat.toDataURL('image/jpeg', 0.88), 'JPEG', 0, 0, PW, fat.height * PW / cv.width);
+      }
+    }
+  } finally { wrap.remove(); }
+  const blob = doc.output('blob'), nomeArq = 'RDOs ' + d.split('-').reverse().join('-') + '.pdf';
+  return { d, n: rs.length, file: new File([blob], nomeArq, { type: 'application/pdf' }), url: URL.createObjectURL(blob), nomeArq };
+}
+function cartaoPdf(d) {
+  const c = h('div', { class: 'card noprint' }, h('h2', null, 'PDF dos RDOs do dia', h('span', null, 'Gera um PDF com todos os RDOs finalizados e envia para o WhatsApp do diretor.')));
+  const baixar = x => { const a = h('a', { href: x.url, download: x.nomeArq }); document.body.append(a); a.click(); a.remove(); };
+  if (S.pdf && S.pdf.d === d) {
+    const x = S.pdf, pode = !!(navigator.canShare && navigator.canShare({ files: [x.file] }));
+    c.append(h('div', { class: 'tip' }, 'PDF pronto: ' + x.n + ' RDO(s).'), h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' },
+      h('button', { class: 'btn primary', onclick: async () => {
+        if (pode) { try { await navigator.share({ files: [x.file], text: textoResumo(d) }); } catch (e) { if (e.name !== 'AbortError') toast('Não consegui compartilhar: ' + e.message, true); } return; }
+        baixar(x); let n = ''; try { n = localStorage.getItem('rdo_wa_diretor') || ''; } catch (e) {}
+        window.open('https://wa.me/' + (n ? (n.length <= 11 ? '55' + n : n) : '') + '?text=' + encodeURIComponent(textoResumo(d)), '_blank', 'noopener');
+        toast('PDF baixado. No WhatsApp, toque no clipe e anexe o arquivo.');
+      } }, pode ? 'Compartilhar PDF no WhatsApp' : 'Baixar PDF e abrir WhatsApp'),
+      h('button', { class: 'btn', onclick: () => baixar(x) }, 'Só baixar o PDF'),
+      h('button', { class: 'btn', onclick: () => { S.pdf = null; render(); } }, 'Gerar de novo')));
+    if (!pode) c.append(h('div', { class: 'tip', style: 'margin-top:8px' }, 'Neste aparelho o WhatsApp não recebe o arquivo direto. O PDF é baixado e você o anexa na conversa. No celular o envio é direto.'));
+    return c;
+  }
+  const bt = h('button', { class: 'btn primary', onclick: async () => {
+    bt.disabled = true; bt.textContent = 'Gerando…';
+    try { S.pdf = await gerarPdfDia(d); } catch (e) { toast(e.message || 'Falhou ao gerar o PDF.', true); }
+    S.pdfMsg = ''; render();
+  } }, 'Gerar PDF dos RDOs');
+  c.append(h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, bt, h('small', { id: 'pdf-msg', style: 'color:var(--muted)' }, S.pdfMsg || '')));
+  return c;
+}
+
 /* ---------- resumo do dia (diretoria) ---------- */
 function dadosResumo(d) {
   return S.obras.filter(o => o.status !== 'Encerrada').map(o => {
@@ -520,6 +576,7 @@ function telaResumo() {
   const tile = (t, v, s) => h('div', { class: 'tile' }, h('small', null, t), h('b', { class: 'num' }, v), h('span', null, ' ' + s));
   box.append(h('div', { class: 'tiles' }, tile('Enviaram', env.length + '/' + (env.length + nao.length), 'obras com RDO finalizado'),
     tile('Não enviaram', nao.length, 'obras sem RDO'), tile('Efetivo', env.reduce((s, x) => s + x.pessoas, 0), 'pessoas na produção'), tile('Fotos', env.reduce((s, x) => s + x.fotos, 0), 'enviadas')));
+  if (env.length) box.append(cartaoPdf(d));
   if (nao.length) box.append(h('div', { class: 'card', style: 'border-left:4px solid var(--bad)' }, h('h2', null, 'Não enviaram o RDO'),
     nao.map(x => h('div', { class: 'row-pend' }, h('div', null, h('b', null, x.o.nome), h('small', null, (x.faltam.join(', ') || 'sem responsável') + (x.rasc.length ? ' · rascunho em aberto' : '')))))));
   else if (env.length) box.append(h('div', { class: 'tip' }, 'Todas as obras ativas enviaram o RDO neste dia.'));
@@ -942,18 +999,8 @@ function tabelaLeitura(rows, rotulo) {
     h('tbody', null, r.map(x => h('tr', null, h('td', null, x.funcao), h('td', { class: 'num' }, num(x.efet)), h('td', { class: 'num falt' }, num(x.falt)), h('td', { class: 'num' }, tot(x))))),
     h('tfoot', null, h('tr', null, h('td', null, rotulo), h('td', { class: 'num' }, somaCampo(r, 'efet')), h('td', { class: 'num' }, somaCampo(r, 'falt')), h('td', { class: 'num' }, somaTot(r)))));
 }
-function telaDetalhe() {
-  const r = S.rdos.find(x => x.id === S.detailId);
-  if (!r) return h('div', { class: 'empty' }, 'Este diário não existe mais.', h('div', null, h('button', { class: 'btn', onclick: () => setView('diarios') }, 'Voltar')));
-  const o = obraPorId(r.obraId) || {}, box = h('div'), prod = r.producao || {};
-  const quando = r.updatedAt ? new Date(r.updatedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
-  box.append(h('div', { class: 'rel-bar noprint' },
-    h('span', { class: 'grow' }, 'Lançado por ' + nome(r.autorId) + (r.updatedBy && r.updatedBy !== r.autorId ? ' · editado por ' + nome(r.updatedBy) : '') + (quando ? ' · ' + quando : '')),
-    h('span', { class: 'pill ' + (r.status === 'finalizado' ? 'ok' : 'warn') }, r.status === 'finalizado' ? 'Finalizado' : 'Rascunho'),
-    h('button', { class: 'btn', onclick: () => setView('diarios') }, 'Voltar'),
-    h('button', { class: 'btn', onclick: () => copiar(resumo(r)) }, 'Copiar resumo'),
-    h('button', { class: 'btn', onclick: () => window.print() }, 'Imprimir / salvar PDF'),
-    h('button', { class: 'btn primary', disabled: !podeEditar(r), title: podeEditar(r) ? '' : 'Só quem lançou pode editar', onclick: () => abrirEditor(r.obraId, r.data, r.id) }, 'Editar')));
+function fichaRdo(r) {
+  const o = obraPorId(r.obraId) || {}, prod = r.producao || {};
   const f = h('div', { class: 'ficha' });
   f.append(
     h('div', { class: 'f-top' }, h('div', { class: 'f-title' }, 'RELATÓRIO DIÁRIO DE OBRA'), h('div', { class: 'f-logo' }, h('img', { src: 'logo.png', alt: 'Artech' })),
@@ -974,6 +1021,21 @@ function telaDetalhe() {
     h('div', { class: 'f-bar' }, 'COMENTÁRIOS E OBSERVAÇÕES'),
     h('div', { class: 'f-body', style: 'min-height:48px' }, r.observacoes || ''),
     h('div', { class: 'f-sign' }, h('div', null, o.engenheiro || '', h('small', null, o.cargo || 'Supervisor')), h('div', null, o.responsavelCliente || o.cliente || '', h('small', null, o.cargoCliente || 'Engenheiro'))));
+  return f;
+}
+function telaDetalhe() {
+  const r = S.rdos.find(x => x.id === S.detailId);
+  if (!r) return h('div', { class: 'empty' }, 'Este diário não existe mais.', h('div', null, h('button', { class: 'btn', onclick: () => setView('diarios') }, 'Voltar')));
+  const o = obraPorId(r.obraId) || {}, box = h('div'), prod = r.producao || {};
+  const quando = r.updatedAt ? new Date(r.updatedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  box.append(h('div', { class: 'rel-bar noprint' },
+    h('span', { class: 'grow' }, 'Lançado por ' + nome(r.autorId) + (r.updatedBy && r.updatedBy !== r.autorId ? ' · editado por ' + nome(r.updatedBy) : '') + (quando ? ' · ' + quando : '')),
+    h('span', { class: 'pill ' + (r.status === 'finalizado' ? 'ok' : 'warn') }, r.status === 'finalizado' ? 'Finalizado' : 'Rascunho'),
+    h('button', { class: 'btn', onclick: () => setView('diarios') }, 'Voltar'),
+    h('button', { class: 'btn', onclick: () => copiar(resumo(r)) }, 'Copiar resumo'),
+    h('button', { class: 'btn', onclick: () => window.print() }, 'Imprimir / salvar PDF'),
+    h('button', { class: 'btn primary', disabled: !podeEditar(r), title: podeEditar(r) ? '' : 'Só quem lançou pode editar', onclick: () => abrirEditor(r.obraId, r.data, r.id) }, 'Editar')));
+  const f = fichaRdo(r);
   box.append(h('div', { class: 'ficha-scroll' }, f));
   preencherImagens(f);
   return box;
