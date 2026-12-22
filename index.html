@@ -875,9 +875,8 @@ async function salvarObra() {
 
 
 /* ---------- solicitação no TOTVS ---------- */
-const GRUPOS_TOTVS = ['04 - Duto', '06 - Difusão', '08 - Hidráulica', '10 - Frigorígena', '12 - Elétrica', '14 - Válvula e controle', '16 - Suportação'];
 const totvsTexto = r => { const t = r && r.totvs; if (!t || !t.fez) return ''; if (t.fez === 'nao') return 'Não houve solicitação no TOTVS.';
-  const l = (t.itens || []).filter(x => x.tipo || x.numero).map(x => (x.tipo || 'Solicitação') + (x.tipo === 'Material' && x.grupo ? ' (grupo ' + x.grupo + ')' : '') + (x.numero ? ' nº ' + x.numero : '')); return 'Solicitação no TOTVS: ' + (l.join('; ') || 'sim (sem número informado)') + '.'; };
+  const l = (t.itens || []).filter(x => x.tipo || x.numero).map(x => (x.tipo || 'Solicitação') + (x.numero ? ' nº ' + x.numero : '')); return 'Solicitação no TOTVS: ' + (l.join('; ') || 'sim (sem número informado)') + '.'; };
 function cartaoTotvs(d) {
   d.totvs = d.totvs || { fez: '', itens: [] };
   const t = d.totvs, box = h('div', { class: 'card' }, h('h2', null, 'Solicitação no TOTVS', h('span', null, 'Obrigatório para finalizar')));
@@ -889,11 +888,8 @@ function cartaoTotvs(d) {
     corpo.append(h('div', { class: 'field', style: 'max-width:320px' }, h('label', { for: 'totvs-fez' }, 'Fez solicitação no TOTVS hoje?'), sel));
     if (t.fez === 'sim') {
       t.itens.forEach((it, i) => corpo.append(h('div', { class: 'fgrid', style: 'margin-top:10px;align-items:end' },
-        h('div', { class: 'field' }, h('label', null, 'É serviço ou material?'), h('select', { onchange: e => { it.tipo = e.target.value; if (it.tipo !== 'Material') { it.grupo = ''; it.outro = false; } desenhar(); agendarSalvar(); } },
+        h('div', { class: 'field' }, h('label', null, 'É serviço ou material?'), h('select', { onchange: e => { it.tipo = e.target.value; agendarSalvar(); } },
           h('option', { value: '' }, 'Escolha…'), ['Serviço', 'Material'].map(v => h('option', { value: v, selected: it.tipo === v }, v)))),
-        it.tipo === 'Material' ? h('div', { class: 'field' }, h('label', null, 'Grupo do material'), h('select', { onchange: e => { if (e.target.value === '__outro') { it.outro = true; it.grupo = ''; } else { it.outro = false; it.grupo = e.target.value; } desenhar(); agendarSalvar(); } },
-          h('option', { value: '' }, 'Escolha…'), GRUPOS_TOTVS.map(g => h('option', { value: g, selected: !it.outro && it.grupo === g }, 'Grupo ' + g)), h('option', { value: '__outro', selected: !!it.outro || (it.grupo && !GRUPOS_TOTVS.includes(it.grupo)) }, 'Outro grupo…')),
-          (it.outro || (it.grupo && !GRUPOS_TOTVS.includes(it.grupo))) ? h('input', { value: it.grupo || '', placeholder: 'Ex.: 18 - Isolamento', style: 'margin-top:6px', oninput: e => { it.grupo = e.target.value.trim(); } }) : null) : null,
         h('div', { class: 'field' }, h('label', null, 'Número identificador'), h('input', { value: it.numero || '', inputmode: 'text', placeholder: 'Ex.: 123456', oninput: e => { it.numero = e.target.value.trim(); } })),
         t.itens.length > 1 ? h('div', null, h('button', { class: 'btn small', type: 'button', onclick: () => { t.itens.splice(i, 1); desenhar(); agendarSalvar(); } }, 'Remover')) : null)));
       corpo.append(h('button', { class: 'btn small add', type: 'button', style: 'margin-top:10px', onclick: () => { t.itens.push({ tipo: '', numero: '' }); desenhar(); agendarSalvar(); } }, '+ Outra solicitação'));
@@ -1050,7 +1046,6 @@ async function salvarRdo(status, silencioso) {
     if (!t.fez) return toast('Responda: fez solicitação no TOTVS hoje?', true);
     if (t.fez === 'sim' && !(t.itens || []).length) return toast('Informe o tipo e o número da solicitação no TOTVS.', true);
     if (t.fez === 'sim' && (t.itens || []).some(x => !x.tipo || !x.numero)) return toast('TOTVS: escolha serviço ou material e informe o número de cada solicitação.', true);
-    if (t.fez === 'sim' && (t.itens || []).some(x => x.tipo === 'Material' && !x.grupo)) return toast('TOTVS: escolha o grupo de cada material.', true);
   }
   const out = structuredClone(d); delete out.id;
   const limpa = rows => (rows || []).filter(x => (x.funcao || '').trim());
