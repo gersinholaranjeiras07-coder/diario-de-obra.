@@ -586,7 +586,7 @@ function textoResumo(d) {
   if (env.length) T.push('', '*✅ O QUE FOI FEITO*');
   env.forEach(x => {
     T.push('', '*' + x.o.nome + '* - ' + x.autores.join(', ') + ' · ' + x.pessoas + ' pessoas · ' + x.fotos + ' foto(s)');
-    x.fin.forEach(r => { if (r.atividades) T.push(cut(r.atividades, 350)); if (r.observacoes) T.push('Obs.: ' + cut(r.observacoes, 200)); if (totvsTexto(r)) T.push('TOTVS: ' + totvsTexto(r).replace(/^Solicitação no TOTVS: /, '')); });
+    x.fin.forEach(r => { if (r.atividades) T.push(cut(r.atividades, 350)); if (r.observacoes) T.push('Obs.: ' + cut(r.observacoes, 200)); });
   });
   if (nao.length) { T.push('', '*⚠️ NÃO ENVIARAM*'); nao.forEach(x => T.push('• ' + x.o.nome + ' - ' + (x.faltam.join(', ') || 'sem responsável') + (x.rasc.length ? ' (rascunho em aberto)' : ''))); }
   else T.push('', 'Todas as obras ativas enviaram o RDO.');
@@ -624,7 +624,6 @@ function telaResumo() {
     x.fin.map(r => h('div', { style: 'margin-bottom:8px' },
       r.atividades ? h('div', { style: 'white-space:pre-wrap' }, r.atividades) : h('div', { class: 'tip' }, 'Sem descrição de atividades.'),
       r.observacoes ? h('div', { class: 'notice', style: 'margin-top:6px' }, h('b', null, 'Obs.: '), r.observacoes) : null,
-      totvsTexto(r) ? h('div', { class: 'tip', style: 'margin-top:6px' }, h('b', null, 'TOTVS: '), totvsTexto(r).replace(/^Solicitação no TOTVS: /, '')) : null,
       h('button', { class: 'btn small noprint', style: 'margin-top:6px', onclick: () => { S.detailId = r.id; render(); window.scrollTo(0, 0); } }, 'Abrir RDO completo'))),
     x.faltam.length ? h('div', { class: 'notice' }, h('b', null, 'Ainda sem RDO de: '), x.faltam.join(', ')) : null)));
   if (par.length) box.append(h('div', { class: 'tip' }, 'Obras paralisadas (não cobradas): ' + par.map(x => x.o.nome).join(', ')));
@@ -874,30 +873,6 @@ async function salvarObra() {
 }
 
 
-/* ---------- solicitação no TOTVS ---------- */
-const totvsTexto = r => { const t = r && r.totvs; if (!t || !t.fez) return ''; if (t.fez === 'nao') return 'Não houve solicitação no TOTVS.';
-  const l = (t.itens || []).filter(x => x.tipo || x.numero).map(x => (x.tipo || 'Solicitação') + (x.numero ? ' nº ' + x.numero : '')); return 'Solicitação no TOTVS: ' + (l.join('; ') || 'sim (sem número informado)') + '.'; };
-function cartaoTotvs(d) {
-  d.totvs = d.totvs || { fez: '', itens: [] };
-  const t = d.totvs, box = h('div', { class: 'card' }, h('h2', null, 'Solicitação no TOTVS', h('span', null, 'Obrigatório para finalizar')));
-  const corpo = h('div'); box.append(corpo);
-  const desenhar = () => {
-    corpo.replaceChildren();
-    const sel = h('select', { id: 'totvs-fez', onchange: e => { t.fez = e.target.value; if (t.fez === 'sim' && !t.itens.length) t.itens.push({ tipo: '', numero: '' }); desenhar(); agendarSalvar(); } },
-      h('option', { value: '' }, 'Escolha…'), h('option', { value: 'sim', selected: t.fez === 'sim' }, 'Sim'), h('option', { value: 'nao', selected: t.fez === 'nao' }, 'Não'));
-    corpo.append(h('div', { class: 'field', style: 'max-width:320px' }, h('label', { for: 'totvs-fez' }, 'Fez solicitação no TOTVS hoje?'), sel));
-    if (t.fez === 'sim') {
-      t.itens.forEach((it, i) => corpo.append(h('div', { class: 'fgrid', style: 'margin-top:10px;align-items:end' },
-        h('div', { class: 'field' }, h('label', null, 'É serviço ou material?'), h('select', { onchange: e => { it.tipo = e.target.value; agendarSalvar(); } },
-          h('option', { value: '' }, 'Escolha…'), ['Serviço', 'Material'].map(v => h('option', { value: v, selected: it.tipo === v }, v)))),
-        h('div', { class: 'field' }, h('label', null, 'Número identificador'), h('input', { value: it.numero || '', inputmode: 'text', placeholder: 'Ex.: 123456', oninput: e => { it.numero = e.target.value.trim(); } })),
-        t.itens.length > 1 ? h('div', null, h('button', { class: 'btn small', type: 'button', onclick: () => { t.itens.splice(i, 1); desenhar(); agendarSalvar(); } }, 'Remover')) : null)));
-      corpo.append(h('button', { class: 'btn small add', type: 'button', style: 'margin-top:10px', onclick: () => { t.itens.push({ tipo: '', numero: '' }); desenhar(); agendarSalvar(); } }, '+ Outra solicitação'));
-    }
-  };
-  desenhar(); return box;
-}
-
 /* ---------- editor de RDO ---------- */
 function abrirEditor(obraId, data, idExistente) {
   const id = idExistente || rdoId(obraId, data), ex = S.rdos.find(r => r.id === id);
@@ -909,7 +884,7 @@ function abrirEditor(obraId, data, idExistente) {
     const base = (prev, funcs) => prev && prev.length ? cp(prev).map(x => ({ ...x, falt: 0 })) : funcs.map(f => ({ funcao: f, efet: 0, falt: 0 }));
     copiado = !!(u && (u.producao || u.indireta));
     draft = { obraId, data, producao: {}, indireta: base(u && u.indireta, INDIRETA), recursos: u && (u.recursos || []).length ? cp(u.recursos) : RECURSOS.map(x => ({ descricao: x, qtde: 0 })),
-      atividades: '', fotos: [], observacoes: '', totvs: { fez: '', itens: [] }, avanco: u && u.avanco != null ? u.avanco : '', status: 'rascunho' };
+      atividades: '', fotos: [], observacoes: '', avanco: u && u.avanco != null ? u.avanco : '', status: 'rascunho' };
     DISCIPLINAS.forEach(([k, , funcs]) => { draft.producao[k] = base(u && u.producao && u.producao[k], funcs); });
   }
   draft.id = id; S.editor = { draft, salvoEm: null, copiado, origem: copiado ? ultimoAntes(obraId, data) : null }; S.detailId = null; render(); window.scrollTo(0, 0);
@@ -1006,7 +981,6 @@ function telaEditor() {
   box.append(h('details', { class: 'card opt', open: (d.recursos || []).some(x => num(x.qtde) > 0) }, h('summary', null, 'Controle ferramental / recursos'), tabelaRecursos(d.recursos)));
   box.append(h('div', { class: 'card' }, h('h2', null, 'Descrição das atividades', h('span', null, 'Escreva ou dite e acrescente fotos')), areaComMic(d, 'atividades', 'ativ', 'Descrição das atividades'), h('div', { style: 'height:10px' }), cartaoFotos(d)));
   box.append(h('div', { class: 'card' }, h('h2', null, 'Comentários e observações'), areaComMic(d, 'observacoes', 'obs', 'Comentários e observações')));
-  box.append(cartaoTotvs(d));
   box.append(h('div', { class: 'card' }, h('h2', null, 'Avanço físico acumulado', h('span', null, 'Opcional. Alimenta o painel das obras')),
     h('div', { class: 'fgrid' }, h('div', { class: 'field' }, h('label', { for: 'av' }, 'Avanço (%)'), h('input', { id: 'av', type: 'number', inputmode: 'decimal', min: '0', max: '100', value: d.avanco ?? '', oninput: e => d.avanco = e.target.value === '' ? '' : Number(e.target.value) })))));
   box.addEventListener('input', agendarSalvar); box.addEventListener('change', agendarSalvar);
@@ -1041,12 +1015,6 @@ async function salvarRdo(status, silencioso) {
   clearTimeout(tmrSalvar);
   const d = S.editor.draft;
   if (status === 'finalizado' && !silencioso && efetivoTotal(d) === 0) return toast('Informe o efetivo de produção do dia.', true);
-  if (status === 'finalizado' && !silencioso) {
-    const t = d.totvs || {};
-    if (!t.fez) return toast('Responda: fez solicitação no TOTVS hoje?', true);
-    if (t.fez === 'sim' && !(t.itens || []).length) return toast('Informe o tipo e o número da solicitação no TOTVS.', true);
-    if (t.fez === 'sim' && (t.itens || []).some(x => !x.tipo || !x.numero)) return toast('TOTVS: escolha serviço ou material e informe o número de cada solicitação.', true);
-  }
   const out = structuredClone(d); delete out.id;
   const limpa = rows => (rows || []).filter(x => (x.funcao || '').trim());
   DISCIPLINAS.forEach(([k]) => { out.producao[k] = limpa(out.producao[k]); });
@@ -1092,7 +1060,6 @@ function fichaRdo(r) {
     (r.fotos || []).length ? h('div', { class: 'f-fotos' }, r.fotos.map(x => h('figure', null, h('img', { 'data-path': x.path, alt: x.legenda || 'Foto da obra' }), x.legenda ? h('figcaption', null, x.legenda) : null))) : null,
     h('div', { class: 'f-bar' }, 'COMENTÁRIOS E OBSERVAÇÕES'),
     h('div', { class: 'f-body', style: 'min-height:48px' }, r.observacoes || ''),
-    totvsTexto(r) ? h('div', { class: 'f-bar' }, 'SOLICITAÇÃO NO TOTVS') : null, totvsTexto(r) ? h('div', { class: 'f-body' }, totvsTexto(r).replace(/^Solicitação no TOTVS: /, 'Sim: ')) : null,
     h('div', { class: 'f-sign' }, h('div', null, o.engenheiro || '', h('small', null, o.cargo || 'Supervisor')), h('div', null, o.responsavelCliente || o.cliente || '', h('small', null, o.cargoCliente || 'Engenheiro'))));
   return f;
 }
@@ -1120,7 +1087,6 @@ function resumo(r) {
   if (r.atividades) L.push('', 'Atividades:', r.atividades);
   if ((r.fotos || []).length) L.push('', (r.fotos.length) + ' foto(s) no diário.');
   if (r.observacoes) L.push('', 'Obs.: ' + r.observacoes);
-  if (totvsTexto(r)) L.push('', totvsTexto(r));
   return L.join('\n');
 }
 async function copiar(t, ok) { try { await navigator.clipboard.writeText(t); toast(ok || 'Resumo copiado.'); } catch (e) { toast('Não foi possível copiar neste navegador.', true); } }
